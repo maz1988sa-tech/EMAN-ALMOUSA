@@ -218,6 +218,10 @@ async def main():
         # كان الشهر يُشطب واليوم لا يظهر قطّ — فالمدى كان يسبق الفعل الصريح.
         import datetime as _dt
         far = _dt.date.today() + _dt.timedelta(days=150)   # المدى في المحاكي ١٢٠
+        # والمحاكي يغلق الجمعة كأيام صاحبة العمل: يومٌ مفعَّلٌ يقع جمعةً لا وقتَ فيه، فلا يومَ يُضغط ويسقط الفحص
+        # في يومٍ دون يوم. وقع في ١ ديسمبر ٢٠٢٦: اليوم + ١٥٠ هو الجمعة ٣٠ أبريل ٢٠٢٧. فيُختار أوّلُ يومٍ بعده.
+        while far.weekday() == 4:
+            far += _dt.timedelta(days=1)
         far_iso = far.isoformat()
         for show in (True, False):
             MOCK3 = MOCK if show else MOCK_OFF
