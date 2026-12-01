@@ -205,7 +205,7 @@ async def main():
                   panes:document.querySelectorAll('.setrow').length};}""")
         rec("الخيار مفتاحٌ يُقلب لا مربّع", sw and sw["sw"] and sw["hidden"], str(sw and sw["sw"]))
         rec("المفتاح المفعّل يخضرّ", sw and (not sw["on"] or sw["bg"] == sw["okbg"]), str(sw and sw["bg"]))
-        rec("قائمة الإعدادات ظاهرة بصفوفها الثلاثة عشر", sw and sw["panes"] == 13, str(sw and sw["panes"]))
+        rec("قائمة الإعدادات ظاهرة بصفوفها الأربعة عشر (و«الدخل» منها، §٧ص)", sw and sw["panes"] == 14, str(sw and sw["panes"]))
         await pg.screenshot(path=f"{OUT}/fit-settings.png", full_page=True)
 
         # ── لا سطح شفّافٌ يختفي فوق المشهد ──────────────────────────

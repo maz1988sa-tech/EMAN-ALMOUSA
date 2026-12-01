@@ -766,13 +766,13 @@ export const admin = {
     return data.session;
   },
 
-  /** الدخل (§٧ص): الحجوزات المكتملة كلُّها بتاريخها وسعرها وحدهما، فتجمعها الصفحة بشهر الموعد. لا تكفي
+  /** الدخل (§٧ص): الحجوزات المكتملة كلُّها بتاريخها وسعرها وصاحبتها، فتجمعها الصفحة بشهر الموعد. لا تكفي
    *  حجوزات اللوحة — تُحمَّل من ١٢٠ يومًا مضت — فشهرٌ أقدم كان سيظهر ناقصًا. وتُقرأ صفحاتٍ من ألف لأنّ
    *  الخادم يقطع ما زاد على ألفٍ في الطلب الواحد بصمت، فيُجمع دخلٌ ناقص ولا خطأ يُرى. */
   async doneIncome() {
     const rows = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await sb.from('bookings').select('the_date, price')
+      const { data, error } = await sb.from('bookings').select('the_date, start_time, price, client_name, client_phone')
         .eq('status', 'done').order('the_date', { ascending: true }).range(from, from + 999);
       if (error) throw error;
       rows.push(...(data || []));

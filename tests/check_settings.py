@@ -2,11 +2,12 @@
 # بمجموعاتها وصفوفها بترتيبها، والأيقونات والعناوين والأسهم على خطٍّ واحد، والسطر تحت كلّ صفٍّ
 # من الإعدادات نفسها؛ ومفتاح «استقبال حجوزات جديدة» يُحفظ لحظة الضغط والإيقاف يسأل أوّلًا؛ وكلّ
 # صفحةٍ تحفظ أعمدتها وحدها وتردّ الخطأ قبل الإرسال؛ والخروج بتغييرٍ لم يُحفظ يسأل؛ والعميلات
-# والزوّار صفحةٌ بزرّين؛ واشتراطات الأحياء تحت رابط الموقع — على ٣٦٠ و٣٩٠ و٤٤٠.
+# والزوّار صفحةٌ بزرّين؛ واشتراطات الأحياء تحت رابط الموقع؛ والدخل بأشهره وإجماليّه ومتوسّطه ونافذةِ كلّ
+# شهرٍ ونسخِها بصيغة واتساب — على ٣٦٠ و٣٩٠ و٤٤٠.
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import harness as _H
-import asyncio, os, re, http.server, socketserver, threading, functools
+import asyncio, os, re, math, calendar, datetime, http.server, socketserver, threading, functools
 from playwright.async_api import async_playwright
 ROOT = str(_H.ROOT)
 class H(http.server.SimpleHTTPRequestHandler):
@@ -52,9 +53,98 @@ PAGE = """()=>{const b=document.getElementById('setBack'), h=document.querySelec
     count:(()=>{const c=document.querySelector('#view .sec-head .count'); return c?c.hidden:null})()}}"""
 UPD = "()=>(window.__UPDATES||[]).filter(x=>x.table==='settings').map(x=>x.v)"
 
-async def page(b, vw, vh):
+# ── الدخل (§٧ص) ──────────────────────────────────────────────────────────────────
+MON = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
+def ar(n): return str(n).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩"))
+def jsround(x): return math.floor(x + 0.5)          # Math.round في الصفحة، لا تقريبُ بايثون إلى الزوجيّ
+def n_done(n): return ("شهرٍ واحدٍ منتهٍ" if n == 1 else "شهرين منتهيين" if n == 2
+                       else f"{ar(n)} {'أشهرٍ منتهية' if n <= 10 else 'شهرًا منتهيًا'}")
+def digits(t): return int(re.sub(r"[^0-9]", "", t or "") or 0)
+# صفحة الدخل كما تُرى: الأشهر بمبالغها، وبطاقة الإجمالي والمتوسّط، وحافّةُ المبالغ في البطاقتين معًا.
+INC = """()=>{const MON=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+  const num=(e)=>Number((e?e.textContent:'').replace(/[^0-9]/g,''));
+  const rows=[...document.querySelectorAll('#incList .rowline')], tot=[...document.querySelectorAll('#incSum .rowline')];
+  const xs=[...document.querySelectorAll('#incList .amt, #incSum .amt')].map(e=>e.getBoundingClientRect().left);
+  return {n:rows.length, cur:MON[new Date().getMonth()],
+    months:rows.map(r=>r.querySelector('.t').firstChild.textContent.trim()),
+    years:rows.map(r=>(r.querySelector('.t small')||{}).textContent||''),
+    amts:rows.map(r=>num(r.querySelector('.amt').firstChild)),
+    keys:rows.map(r=>r.dataset.incm||''),
+    zeros:rows.filter(r=>r.classList.contains('zero')).length,
+    sum:tot.map(r=>[r.querySelector('.t').textContent.trim(), r.querySelector('.s').textContent.trim(), r.querySelector('.amt').textContent.trim()]),
+    shown:!document.getElementById('incSum').hidden,
+    edge:xs.length>1?+(Math.max(...xs)-Math.min(...xs)).toFixed(2):99}}"""
+# نافذة الشهر: العنوان وسنته، وكلّ سطرٍ [الاسم، التاريخ، المبلغ]، وسطر الإجمالي؛ وبُعدُ التاريخ عن منتصف سطره،
+# وفرقُ حوافّ المبالغ (يسارُها في الاتجاه من اليمين)؛ وزرّ النسخ يمين العنوان والإغلاق يساره.
+SHEET = """()=>{const s=document.getElementById('sheet'), t=document.getElementById('sheetTitle');
+  const R=(e)=>e.getBoundingClientRect(), cx=(e)=>{const r=R(e); return (r.left+r.right)/2;};
+  const num=(e)=>Number((e?e.textContent:'').replace(/[^0-9]/g,''));
+  const ln=[...document.querySelectorAll('.inc-sheet .ln')], tot=document.querySelector('.inc-sheet .tot'), all=tot?[...ln,tot]:ln;
+  const row=(r)=>[r.children[0].textContent.trim(), r.children[1].textContent.trim(), num(r.children[2])];
+  const xs=all.map(r=>R(r.children[2]).left), cp=document.getElementById('incCopy'), x=document.getElementById('sheetClose');
+  return {open:!s.hidden, title:t.firstChild?t.firstChild.textContent.trim():'', year:(t.querySelector('.inc-y')||{}).textContent||'',
+    lines:ln.map(row), tot:tot?row(tot):null,
+    mid:all.length?+Math.max(...all.map(r=>Math.abs(cx(r.children[1])-cx(r)))).toFixed(2):99,
+    edge:xs.length?+(Math.max(...xs)-Math.min(...xs)).toFixed(2):99,
+    head:!!cp && R(cp).width>0 && R(cp).left>=R(t).right-.5 && R(x).right<=R(t).left+.5}}"""
+CLIP = """()=>{window.__COPIED=null; Object.defineProperty(navigator,'clipboard',{configurable:true,
+  value:{writeText:(t)=>{window.__COPIED=t; return Promise.resolve();}}});}"""
+
+def inc_totals(T, inc):
+    a, s = inc["amts"], inc["sum"]; done = a[1:]
+    ok = inc["shown"] and len(s) == 2 and s[0][:2] == ["إجمالي الدخل", f"منذ {inc['months'][-1]} {inc['years'][-1]} حتى اليوم"] \
+        and digits(s[0][2]) == sum(a)
+    rec(T + "«إجمالي الدخل» تحت الأشهر: مجموعها كلِّها والشهرُ الحاليّ داخله، منذ أوّل شهر", ok, f"{s[:1]} · المتوقّع {sum(a)}")
+    if done:
+        avg = jsround(sum(done) / len(done))
+        ok = len(s) == 2 and s[1][:2] == ["متوسّط الدخل في الشهر", f"من {n_done(len(done))} · {inc['cur']} يدخل حين ينتهي"] \
+            and digits(s[1][2]) == avg
+    else:
+        avg = None
+        ok = len(s) == 2 and s[1] == ["متوسّط الدخل في الشهر", "يظهر حين ينتهي أوّلُ شهر", "—"]
+    rec(T + "و«متوسّط الدخل في الشهر» من الأشهر المنتهية وحدها، والخالية منها أصفارٌ تُعدّ", ok, f"{s[1:]} · المتوقّع {avg}")
+    rec(T + "ومبلغا الإجمالي والمتوسّط على حافّة مبالغ الأشهر", inc["edge"] < .6, f"فرق {inc['edge']}")
+
+def sheet_checks(T, sh, key, amount, current):
+    y, mo = map(int, key.split("-")); mn = MON[mo - 1]
+    span = f"1 {mn} – اليوم" if current else f"1 – {calendar.monthrange(y, mo)[1]} {mn}"
+    rec(T + f"نافذة {mn}: عنوانها «دخل {mn}» وسنتُها بخطٍّ صغير",
+        sh["open"] and sh["title"] == f"دخل {mn}" and sh["year"] == ar(y), f"{sh['title']} · {sh['year']}")
+    rec(T + "وكلّ عميلةٍ سطرٌ بتاريخ موعدها في الوسط، ومجموع الأسطر دخلُ الشهر",
+        bool(sh["lines"]) and all(l[1].endswith(" " + mn) for l in sh["lines"]) and sum(l[2] for l in sh["lines"]) == amount, str(sh["lines"]))
+    rec(T + f"وسطر الإجمالي بمدّة الشهر في وسطه «{span}»", sh["tot"] == ["الإجمالي", span, amount], str(sh["tot"]))
+    rec(T + "والتاريخ في منتصف سطره، ومبلغ الإجمالي على حافّة المبالغ فوقه", sh["mid"] < 1 and sh["edge"] < .6,
+        f"منتصف {sh['mid']} · حافّة {sh['edge']}")
+    rec(T + "وزرّ النسخ يمين العنوان، والإغلاق يساره", sh["head"])
+
+async def copy_check(T, pg, sh, key):
+    y, mo = map(int, key.split("-")); mn = MON[mo - 1]
+    await pg.evaluate(CLIP)
+    await pg.click("#incCopy"); await pg.wait_for_timeout(500)
+    got, tst = await pg.evaluate("()=>[window.__COPIED, [...document.querySelectorAll('.toast-stack > *')].map(e=>e.textContent.trim()).join(' | ')]")
+    want = "\n".join([f"*دخل {mn} {y}*", "", *[f"{i + 1}. {n} · {d} — {v:,} ر.س" for i, (n, d, v) in enumerate(sh["lines"])],
+                      "", f"*الإجمالي: {sh['tot'][2]:,} ر.س*"])
+    rec(T + "والنسخ يضع القائمة بصيغة واتساب: العنوان والإجمالي عريضان، وسطرٌ مرقّمٌ لكلّ عميلة",
+        got == want and "نُسخت القائمة" in tst, repr(got) if got != want else tst)
+
+# بياناتٌ أغنى لسياقٍ وحده: أربعُ مكتملاتٍ في أكتوبر ٢٠٢٥ وملغاةٌ معها، وما بينه وبين اليوم أشهرٌ بلا دخل.
+# «هيا» مرّتين بالرقم نفسه، و«هيا» أخرى برقمٍ آخر، و«لمى» بلا رقم.
+RICH = """...[['x1','هيا','966500000001','2025-10-12','18:00:00','done',900],
+    ['x2','هيا','966500000001','2025-10-05','17:00:00','done',1500],
+    ['x3','هيا','966500000002','2025-10-20','16:00:00','done',400],
+    ['x4','لمى',null,'2025-10-08','16:30:00','done',600],
+    ['x5','دانة','966500000003','2025-10-15','19:00:00','cancelled',999]].map(([id,n,p,d,t,st,v],i)=>({
+      id, ref:'EA-2025100'+i, public_token:'tok-'+id, client_name:n, client_phone:p, the_date:d, start_time:t,
+      duration_min:45, status:st, price:v, deposit:200, deposit_due:200, items_total:v, price_override:null,
+      loc_text:null, loc_map:null, client_notes:null, admin_notes:null, source:'admin', cancel_requested:false,
+      created_at:d+'T10:00:00Z',
+      booking_items:[{id:'i-'+id, service_name:'ميك اب سهرة', service_icon:'evening', person_name:null, price:v, duration_min:45, sort:1}]}))"""
+MOCK_RICH = MOCK.replace("\n  const RULES = [", "\n  BOOKINGS.push(" + RICH + ");\n  const RULES = [", 1)
+assert MOCK_RICH != MOCK
+
+async def page(b, vw, vh, mock=MOCK):
     ctx = await b.new_context(viewport={"width": vw, "height": vh}, device_scale_factor=2, has_touch=True, is_mobile=True)
-    await ctx.route("**/assets/vendor/supabase.js", lambda r: asyncio.ensure_future(r.fulfill(content_type="application/javascript", body=MOCK)))
+    await ctx.route("**/assets/vendor/supabase.js", lambda r: asyncio.ensure_future(r.fulfill(content_type="application/javascript", body=mock)))
     pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
     await pg.add_init_script("window.__MOCK_SIGNED_IN__ = true;")
     await pg.goto(f"http://127.0.0.1:{PORT}/admin.html"); await pg.wait_for_timeout(1700)
@@ -139,19 +229,23 @@ async def main():
         # في المحاكي اثنتان مكتملتان (٦٠٠ اليوم و٦٠٠ قبل ستّة أيام) وثلاثٌ مؤكَّدةٌ ومعلّقة (٥٧٠٠): لو جُمعت
         # الحالات كلُّها لظهر ٦٩٠٠.
         await _H.open_settings(pg, "income", 1200)
-        inc = await pg.evaluate("""()=>{const rows=[...document.querySelectorAll('#incList .rowline')];
-          const MON=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
-          const num=(e)=>Number((e?e.textContent:'').replace(/[^0-9]/g,''));
-          return {n:rows.length, cur:MON[new Date().getMonth()],
-            months:rows.map(r=>r.querySelector('.t').firstChild.textContent.trim()),
-            years:rows.map(r=>(r.querySelector('.t small')||{}).textContent||''),
-            amts:rows.map(r=>num(r.querySelector('.amt').firstChild)),
-            zeros:rows.filter(r=>r.classList.contains('zero')).length}}""")
+        inc = await pg.evaluate(INC)
         rec(T + "الدخل: الشهر الحاليّ أوّلًا، والأشهر من الأحدث", inc["n"] >= 1 and inc["months"][0] == inc["cur"], str(inc["months"]))
         rec(T + "والمجموع دخلُ المكتملة وحدها (٦٠٠ + ٦٠٠) — المؤكَّدة والمعلّقة لا تدخل", sum(inc["amts"]) == 1200, str(inc["amts"]))
         rec(T + "ولكلّ شهرٍ سنتُه بخطٍّ صغير، والشهر بلا دخلٍ أخفّ",
             all(inc["years"]) and inc["zeros"] == sum(1 for a in inc["amts"] if a == 0), f"{inc['years']} أصفار={inc['zeros']}")
+        inc_totals(T, inc)
         await pg.screenshot(path=f"{_H.SHOTS}/23b-settings-income.png", full_page=True)
+        # نافذة الشهر الحاليّ: فيه «ريم» المكتملة اليوم، فصفُّه يُضغط، ومدّته «1 {الشهر} – اليوم».
+        rec(T + "والشهر الذي فيه دخلٌ يُضغط، والخالي لا", inc["keys"][0] != "" and
+            all(bool(k) == (a > 0) for k, a in zip(inc["keys"], inc["amts"])), str(list(zip(inc["keys"], inc["amts"]))))
+        await pg.click("#incList [data-incm]"); await pg.wait_for_timeout(700)
+        sh = await pg.evaluate(SHEET)
+        sheet_checks(T, sh, inc["keys"][0], inc["amts"][0], True)
+        await pg.screenshot(path=f"{_H.SHOTS}/23c-income-month.png")
+        await copy_check(T, pg, sh, inc["keys"][0])
+        await pg.click("#sheetClose"); await pg.wait_for_timeout(600)
+        rec(T + "و«×» يغلق النافذة", await pg.evaluate("()=>document.getElementById('sheet').hidden"))
         await pg.click("#setBack"); await pg.wait_for_timeout(600)
         line = await pg.evaluate("()=>(document.querySelector('[data-setsum=income]')||{}).textContent||''")
         rec(T + "وتحت صفّ «الدخل» في القائمة آخرُ شهرٍ بدخله",
@@ -215,8 +309,11 @@ async def main():
         await pg.click("#btnRefresh"); await pg.wait_for_timeout(1200)
         rec(T + "إعادة القراءة في الخلفية لا تمسح ما يُكتب", await pg.input_value("#set-adv") == "90", await pg.input_value("#set-adv"))
         await pg.click("#setBack"); await pg.wait_for_timeout(600)
-        sh = await pg.evaluate("()=>({open:!document.getElementById('sheet').hidden, t:document.getElementById('sheetTitle').textContent, b:['lvSave','lvDrop','lvStay'].map(i=>!!document.getElementById(i))})")
+        sh = await pg.evaluate("""()=>{const a=document.getElementById('sheetAct');
+            return {open:!document.getElementById('sheet').hidden, t:document.getElementById('sheetTitle').textContent,
+              b:['lvSave','lvDrop','lvStay'].map(i=>!!document.getElementById(i)), act:a.innerHTML, actd:getComputedStyle(a).display}}""")
         rec(T + "الرجوع بتغييرٍ لم يُحفظ يسأل «تحفظين التغييرات؟» بثلاثة أزرار", sh["open"] and sh["t"] == "تحفظين التغييرات؟" and all(sh["b"]), str(sh))
+        rec(T + "ونافذةٌ تُفتح بعد نافذة الدخل لا يبقى في رأسها زرّ النسخ", sh["act"] == "" and sh["actd"] == "none", f"{sh['act'][:60]} · {sh['actd']}")
         await pg.click("#lvStay"); await pg.wait_for_timeout(500)
         rec(T + "«ابقي» يبقي الصفحة وما كُتب فيها", await pg.evaluate("()=>!!document.getElementById('saveRules')") and await pg.input_value("#set-adv") == "90")
         await pg.click("[data-tab=agenda]"); await pg.wait_for_timeout(600)
@@ -240,6 +337,27 @@ async def main():
         await pg.screenshot(path=f"{_H.SHOTS}/23-settings-rules.png", full_page=True)
       rec(T + "لا خطأ في الصفحة", not errs, "; ".join(errs[:2]))
       await ctx.close()
+
+    # ── الدخل على بياناتٍ أغنى (§٧ص): العميلة تُعرف برقم جوالها، والأشهر الخالية تُعدّ في المتوسّط ──
+    T = "[أكتوبر ٢٠٢٥] "
+    ctx, pg, errs = await page(b, 390, 844, MOCK_RICH)
+    await _H.open_settings(pg, "income", 1300)
+    inc = await pg.evaluate(INC)
+    now = datetime.date.today(); span = (now.year - 2025) * 12 + now.month - 10 + 1
+    rec(T + "الأشهر من أكتوبر ٢٠٢٥ حتى اليوم لا يُطوى منها شهر، ودخلُ أكتوبر مكتملاتُه وحدها (الملغاة لا تدخل)",
+        inc["n"] == span and inc["keys"][-1] == "2025-10" and inc["amts"][-1] == 3400 and inc["zeros"] >= 1,
+        f"{inc['n']}/{span} · {inc['keys'][-1:]} {inc['amts'][-1:]} · أصفار {inc['zeros']}")
+    inc_totals(T, inc)
+    rec(T + "والشهر الذي فيه دخلٌ يُضغط، والخالي لا", all(bool(k) == (a > 0) for k, a in zip(inc["keys"], inc["amts"])),
+        f"أصفار {inc['zeros']} · مضغوطة {sum(1 for k in inc['keys'] if k)}")
+    await pg.click('[data-incm="2025-10"]'); await pg.wait_for_timeout(700)
+    sh = await pg.evaluate(SHEET)
+    rec(T + "«هيا» مرّتين برقمٍ واحد سطرٌ واحد بيومَيها، و«هيا» برقمٍ آخر سطرٌ وحدها، ومن لا رقم لها باسمها — بترتيب المواعيد",
+        sh["lines"] == [["هيا", "5 و12 أكتوبر", 2400], ["لمى", "8 أكتوبر", 600], ["هيا", "20 أكتوبر", 400]], str(sh["lines"]))
+    sheet_checks(T, sh, "2025-10", 3400, False)
+    await copy_check(T, pg, sh, "2025-10")
+    rec(T + "لا خطأ في الصفحة", not errs, "; ".join(errs[:2]))
+    await ctx.close()
     await b.close()
   ok = sum(1 for _, x in R if x)
   print(f"=== {ok}/{len(R)} passed ===")

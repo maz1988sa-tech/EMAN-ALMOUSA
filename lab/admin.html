@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#2b1c16">
 <link rel="manifest" href="manifest-admin.webmanifest">
-<link rel="apple-touch-icon" href="assets/icon-admin-180.png?v=82">
+<link rel="apple-touch-icon" href="assets/icon-admin-180.png?v=83">
 <meta name="apple-mobile-web-app-title" content="إيمان">
 <link rel="icon" href="assets/favicon-admin.svg" type="image/svg+xml">
 <script>
@@ -40,8 +40,8 @@
   html.is-lab body.public-site{padding-top:0}
   html.is-lab body.public-site .app{margin-top:22px;height:calc(100dvh - 22px)}
 </style>
-<link rel="stylesheet" href="assets/fonts.css?v=82">
-<link rel="stylesheet" href="assets/theme.css?v=82">
+<link rel="stylesheet" href="assets/fonts.css?v=83">
+<link rel="stylesheet" href="assets/theme.css?v=83">
 <style>
   /* ما لا يغطّيه theme.css: خطّ زمن الأجندة وحده. كل ما عداه صار في
      ورقة الأنماط، فلا تُعاد كتابة القاعدة في مكانين فيفترقان. */
@@ -202,7 +202,7 @@
   <header class="appbar">
     <div class="bar">
       <span class="brand">
-        <img class="brandmark" src="assets/brand/mark_sm.png?v=82"
+        <img class="brandmark" src="assets/brand/mark_sm.png?v=83"
              alt="" width="38" height="38">
         <span class="name">
           <b id="bizName">إيمان آل موسى</b>
@@ -226,6 +226,7 @@
 <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
   <div class="sheet-body">
     <div class="sheet-head">
+      <span id="sheetAct"></span>
       <h2 id="sheetTitle">تفاصيل</h2>
       <button class="iconbtn" id="sheetClose" aria-label="إغلاق" data-icon="close"></button>
     </div>
@@ -236,7 +237,7 @@
 <script src="assets/vendor/supabase.js"></script>
 <script src="assets/config.js"></script>
 <script type="module">
-import { icon, hydrateIcons } from './assets/icons.js?v=82';
+import { icon, hydrateIcons } from './assets/icons.js?v=83';
 import {
   sb, admin, templates, WEEKDAYS,
   fmtDate, fmtDateRelative, fmtTime, fmtDuration, riyal, money, int, esc,
@@ -246,8 +247,8 @@ import {
   fillTemplate, TEMPLATE_FIELDS, groupItems, waVars, waTemplateText,
   uploadServiceMedia, removeServiceMedia, mediaUrl, mapPointMessage,
   MEDIA_ACCEPT_VIDEO, MEDIA_ACCEPT_IMAGE,
-} from './assets/db.js?v=82';
-import { buildXlsx, XLSX_TYPE } from './assets/xlsx.js?v=82';
+} from './assets/db.js?v=83';
+import { buildXlsx, XLSX_TYPE } from './assets/xlsx.js?v=83';
 
 /* ── مشهد اليوم ─────────────────────────────────────────────────────
    الوقت يُشتقّ من ساعة الجهاز، وتُعاد المحاولة كل ربع ساعة فتنتقل اللوحة
@@ -3809,19 +3810,95 @@ function incomeMonths(rows) {
   }
   return out.reverse();
 }
+/* الأعداد في صفحة الدخل كالسنة بجانب الشهر: أرقامٌ عربيّة في النصّ، والمبالغ لاتينيّة كبقيّة اللوحة. */
+const arDigits = (n) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
+const nDoneMonths = (n) => n === 1 ? 'شهرٍ واحدٍ منتهٍ' : n === 2 ? 'شهرين منتهيين'
+  : `${arDigits(n)} ${n <= 10 ? 'أشهرٍ منتهية' : 'شهرًا منتهيًا'}`;
+/* إجمالي الدخل منذ أوّل شهر حتى اليوم والشهرُ الحاليّ داخله، ومتوسّطُ الشهر من الأشهر المنتهية وحدها — من أوّل
+   شهرٍ حتى الماضي، وما خلا منها صفرٌ يُعدّ. الشهر الحاليّ لا يدخل المتوسّط حتى ينتهي، ثمّ يدخل وحده أوّلَ الشهر
+   التالي (طلب صاحب المشروع). و`months` من `incomeMonths`: الأحدث أوّلًا، وأوّلُها الشهر الحاليّ دائمًا. */
+function incomeSummary(months) {
+  const done = months.slice(1);
+  return {
+    all: months.reduce((t, x) => t + x.v, 0),
+    avg: done.length ? Math.round(done.reduce((t, x) => t + x.v, 0) / done.length) : null,
+    n: done.length, first: months[months.length - 1], cur: months[0],
+  };
+}
+/** الحجوزات المكتملة كما قُرئت لصفحة الدخل — منها تُفتح نافذة كلّ شهرٍ بلا طلبٍ آخر. */
+let INC_ROWS = [];
 function renderIncome() {
   view.innerHTML = `
     <div class="sec-head" style="margin-top:18px"><h2>الدخل</h2><span class="rule"></span></div>
     <p class="hint inc-hint">الحجوزات المكتملة وحدها، بالمبلغ كاملًا مع العربون، في شهر موعدها.</p>
-    <div class="card inc" id="incList"><p class="hint" style="margin:0">جارٍ القراءة…</p></div>`;
-  const box = document.getElementById('incList');
+    <div class="card inc" id="incList"><p class="hint" style="margin:0">جارٍ القراءة…</p></div>
+    <div class="card inc inc-sum" id="incSum" hidden></div>`;
+  const box = document.getElementById('incList'), sum = document.getElementById('incSum');
   admin.doneIncome().then((rows) => {
     if (!box.isConnected) return;          // خرجت من الصفحة قبل وصول الجواب
-    box.innerHTML = incomeMonths(rows).map((x) => `
-      <div class="rowline${x.v ? '' : ' zero'}"><span class="grow"><span class="t">${RSV_MONTHS[x.mo - 1]}<small>${
-        String(x.y).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d])}</small></span></span>
-        <span class="amt">${money(x.v)}<em>ر.س</em></span></div>`).join('');
+    INC_ROWS = rows;
+    const months = incomeMonths(rows);
+    /* شهرٌ فيه دخلٌ يُضغط فتفتح نافذته، وعليه سهمٌ يقول ذلك. والشهر بلا دخلٍ لا أسماء فيه فلا يُضغط،
+       ومكانُ سهمه فارغٌ بعرضه فتبقى المبالغ على حافّةٍ واحدة. */
+    const head = (x) => `<span class="grow"><span class="t">${RSV_MONTHS[x.mo - 1]}<small>${arDigits(x.y)}</small></span></span>
+        <span class="amt">${money(x.v)}<em>ر.س</em></span>`;
+    box.innerHTML = months.map((x) => x.v ? `
+      <button class="rowline" type="button" data-incm="${x.k}">${head(x)}
+        <span class="go" data-icon="chevron" data-icon-size="16" aria-hidden="true"></span></button>` : `
+      <div class="rowline zero">${head(x)}<span class="go" aria-hidden="true"></span></div>`).join('');
+    const t = incomeSummary(months);
+    sum.innerHTML = `
+      <div class="rowline"><span class="grow"><span class="t">إجمالي الدخل</span>
+        <span class="s">منذ ${RSV_MONTHS[t.first.mo - 1]} ${arDigits(t.first.y)} حتى اليوم</span></span>
+        <span class="amt">${money(t.all)}<em>ر.س</em></span><span class="go" aria-hidden="true"></span></div>
+      <div class="rowline"><span class="grow"><span class="t">متوسّط الدخل في الشهر</span>
+        <span class="s">${t.n ? `من ${nDoneMonths(t.n)} · ${RSV_MONTHS[t.cur.mo - 1]} يدخل حين ينتهي` : 'يظهر حين ينتهي أوّلُ شهر'}</span></span>
+        <span class="amt">${t.avg === null ? '—' : `${money(t.avg)}<em>ر.س</em>`}</span><span class="go" aria-hidden="true"></span></div>`;
+    sum.hidden = false;
+    hydrateIcons(box);
+    box.querySelectorAll('[data-incm]').forEach((b) => b.onclick = () => openIncomeMonth(b.dataset.incm));
   }).catch((e) => { if (box.isConnected) box.innerHTML = note(isOffline(e) ? NET_MSG : e.message); });
+}
+
+/* نافذة الشهر (اعتمدها صاحب المشروع، ١ ديسمبر ٢٠٢٦): كلّ عميلةٍ سطرٌ واحد بمجموع ما أكملته فيه — تُعرف برقم
+   جوالها لا باسمها، فاسمان متشابهان لا يندمجان، ومن حجزت مرّتين تظهر مرّةً بيومَيها. والأسطر بترتيب المواعيد:
+   الاسم يمينًا، وتاريخ الموعد في الوسط، والمبلغ يسارًا؛ وفي آخرها الإجمالي ومدّةُ الشهر في وسطه. */
+function incomeCustomers(key) {
+  const at = (b) => `${b.the_date} ${b.start_time || ''}`;
+  const m = new Map();
+  INC_ROWS.filter((b) => String(b.the_date).startsWith(key))
+    .sort((a, b) => at(a).localeCompare(at(b)))
+    .forEach((b) => {
+      const id = b.client_phone || `اسم:${b.client_name}`;
+      const c = m.get(id) || { name: b.client_name || '—', v: 0, days: [] };
+      const d = Number(String(b.the_date).slice(8, 10));
+      c.v += Number(b.price || 0);
+      if (!c.days.includes(d)) c.days.push(d);
+      m.set(id, c);
+    });
+  return [...m.values()];
+}
+function openIncomeMonth(key) {
+  const [y, mo] = key.split('-').map(Number), mn = RSV_MONTHS[mo - 1];
+  const list = incomeCustomers(key), sum = list.reduce((t, c) => t + c.v, 0);
+  const when = (c) => `${c.days.join(' و')} ${mn}`;
+  const span = key === today().slice(0, 7) ? `1 ${mn} – اليوم` : `1 – ${new Date(y, mo, 0).getDate()} ${mn}`;
+  showSheet(`دخل ${mn}`, `<div class="inc-sheet">${list.map((c) => `
+      <div class="ln"><span>${esc(c.name)}</span><i>${when(c)}</i><b>${money(c.v)}<em>ر.س</em></b></div>`).join('')}
+    <div class="tot"><span>الإجمالي</span><i>${span}</i><b>${money(sum)}<em>ر.س</em></b></div></div>`);
+  document.getElementById('sheetTitle').innerHTML = `دخل ${mn}<small class="inc-y">${arDigits(y)}</small>`;
+  /* النسخ بعلامات واتساب: العنوان والإجمالي بين نجمتين فيُعرضان عريضين، وسطرٌ مرقّمٌ لكلّ عميلةٍ بتاريخها
+     ومبلغها — فيُلصق في أيّ محادثةٍ كما هو، أو تحتفظ به صاحبة العمل. */
+  const act = document.getElementById('sheetAct');
+  act.innerHTML = '<button class="iconbtn inc-copy" type="button" id="incCopy" aria-label="نسخ القائمة بصيغة واتساب" data-icon="copy"></button>';
+  hydrateIcons(act);
+  document.getElementById('incCopy').onclick = async () => {
+    const text = [`*دخل ${mn} ${y}*`, '',
+      ...list.map((c, i) => `${i + 1}. ${c.name} · ${when(c)} — ${money(c.v)} ر.س`),
+      '', `*الإجمالي: ${money(sum)} ر.س*`].join('\n');
+    const ok = await copyText(text);
+    toast(ok ? 'نُسخت القائمة — الصقيها في واتساب' : 'تعذّر النسخ — انسخيها يدويًّا', ok ? 'ok' : 'danger');
+  };
 }
 
 function renderDeposit() {
@@ -4205,6 +4282,8 @@ function renderPurge() {
 
 function showSheet(title, html) {
   document.getElementById('sheetTitle').textContent = title;
+  /* زرٌّ تضعه نافذةٌ في رأسها يمين العنوان (نسخُ دخل الشهر، §٧ص) لا يبقى لنافذةٍ بعدها. */
+  document.getElementById('sheetAct').innerHTML = '';
   document.getElementById('sheetContent').innerHTML = html;
   hydrateIcons(sheet);
   openSheet(sheet);

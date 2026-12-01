@@ -592,6 +592,27 @@ select.input {
 .inc .amt { font: 600 20px/1 var(--fd); font-variant-numeric: tabular-nums; white-space: nowrap; direction: ltr; }
 .inc .amt em { font: 400 11px/1 var(--ft); font-style: normal; color: var(--ink-3); margin-inline-start: 4px; }
 .inc .zero .amt { color: var(--ink-3); }
+/* السهم يقول «يُضغط» على الشهر ذي الدخل، ومكانُه محفوظٌ بعرضه في غيره فتبقى المبالغ على حافّةٍ واحدة. */
+.inc .go { flex: 0 0 16px; width: 16px; display: grid; place-items: center; color: var(--ink-3); }
+.inc .go svg { transform: scaleX(-1); }
+.inc button.rowline { appearance: none; -webkit-appearance: none; width: 100%; margin: 0;
+  background: none; border-inline: 0; border-top: 0; text-align: start; font: inherit; color: inherit; cursor: pointer; }
+.inc-sum .rowline { padding: 13px 0; }
+.inc-sum .amt { font-size: 19px; }
+/* نافذة الشهر: الاسم يمينًا والتاريخ في الوسط والمبلغ يسارًا، بحشوةٍ جانبيةٍ واحدة للأسطر والإجمالي (١٤) فتبدأ
+   المبالغ كلُّها من حافّةٍ واحدة. وزرّ النسخ يمين العنوان، ومكانُه يُطوى في النوافذ الأخرى. */
+#sheetAct:empty { display: none; }
+.sheet-head h2 .inc-y { font-weight: 400; font-size: 12px; color: var(--ink-3); margin-inline-start: 6px; }
+.iconbtn.inc-copy { color: var(--accent); }
+.inc-sheet .ln, .inc-sheet .tot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 10px; }
+.inc-sheet .ln { padding: 11px 14px; border-bottom: 1px dashed rgba(58, 42, 38, .12); }
+.inc-sheet .ln span { font-size: 14.5px; font-weight: 500; }
+.inc-sheet i { font-style: normal; font-size: 12px; color: var(--ink-3); text-align: center; white-space: nowrap; }
+.inc-sheet b { justify-self: end; font: 600 15.5px/1 var(--fd); font-variant-numeric: tabular-nums; white-space: nowrap; direction: ltr; }
+.inc-sheet b em { font: 400 10.5px/1 var(--ft); font-style: normal; color: var(--ink-3); margin-inline-start: 4px; }
+.inc-sheet .tot { margin-top: 10px; padding: 13px 14px; border-radius: 16px; background: rgba(255, 255, 255, .55); }
+.inc-sheet .tot span { font-weight: 700; font-size: 14.5px; }
+.inc-sheet .tot b { font-size: 21px; }
 .err  { font-size: 13px; color: var(--danger); margin-top: 6px; }
 
 /* ── صفوف قوائم ────────────────────────────────────────── */
