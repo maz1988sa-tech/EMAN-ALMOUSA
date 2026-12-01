@@ -218,6 +218,7 @@
       eq(col, val) { q._rows = q._rows.filter((r) => r && r[col] === val); return q; },
       in() { return q; }, gte() { return q; },
       lte() { return q; }, ilike() { return q; }, order() { return q; }, limit() { return q; },
+      range(a, z) { q._rows = q._rows.slice(a, z + 1); return q; },
       insert(v) { return { select: () => ({ maybeSingle: () => ok(Array.isArray(v) ? v[0] : v) }) , then:(r)=>r({data:v,error:null}) }; },
       /* الكتابة تُسجَّل (فيرى الفحص ما أرسلته كلّ صفحة بعينه) وتبقى في الإعدادات كما
          في القاعدة: صفحةٌ تحفظ ثمّ تعيد القراءة ترى ما حفظته. */

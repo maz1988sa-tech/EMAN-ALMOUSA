@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#2b1c16">
 <link rel="manifest" href="manifest-admin.webmanifest">
-<link rel="apple-touch-icon" href="assets/icon-admin-180.png?v=81">
+<link rel="apple-touch-icon" href="assets/icon-admin-180.png?v=82">
 <meta name="apple-mobile-web-app-title" content="إيمان">
 <link rel="icon" href="assets/favicon-admin.svg" type="image/svg+xml">
 <script>
@@ -40,8 +40,8 @@
   html.is-lab body.public-site{padding-top:0}
   html.is-lab body.public-site .app{margin-top:22px;height:calc(100dvh - 22px)}
 </style>
-<link rel="stylesheet" href="assets/fonts.css?v=81">
-<link rel="stylesheet" href="assets/theme.css?v=81">
+<link rel="stylesheet" href="assets/fonts.css?v=82">
+<link rel="stylesheet" href="assets/theme.css?v=82">
 <style>
   /* ما لا يغطّيه theme.css: خطّ زمن الأجندة وحده. كل ما عداه صار في
      ورقة الأنماط، فلا تُعاد كتابة القاعدة في مكانين فيفترقان. */
@@ -202,7 +202,7 @@
   <header class="appbar">
     <div class="bar">
       <span class="brand">
-        <img class="brandmark" src="assets/brand/mark_sm.png?v=81"
+        <img class="brandmark" src="assets/brand/mark_sm.png?v=82"
              alt="" width="38" height="38">
         <span class="name">
           <b id="bizName">إيمان آل موسى</b>
@@ -236,7 +236,7 @@
 <script src="assets/vendor/supabase.js"></script>
 <script src="assets/config.js"></script>
 <script type="module">
-import { icon, hydrateIcons } from './assets/icons.js?v=81';
+import { icon, hydrateIcons } from './assets/icons.js?v=82';
 import {
   sb, admin, templates, WEEKDAYS,
   fmtDate, fmtDateRelative, fmtTime, fmtDuration, riyal, money, int, esc,
@@ -246,8 +246,8 @@ import {
   fillTemplate, TEMPLATE_FIELDS, groupItems, waVars, waTemplateText,
   uploadServiceMedia, removeServiceMedia, mediaUrl, mapPointMessage,
   MEDIA_ACCEPT_VIDEO, MEDIA_ACCEPT_IMAGE,
-} from './assets/db.js?v=81';
-import { buildXlsx, XLSX_TYPE } from './assets/xlsx.js?v=81';
+} from './assets/db.js?v=82';
+import { buildXlsx, XLSX_TYPE } from './assets/xlsx.js?v=82';
 
 /* ── مشهد اليوم ─────────────────────────────────────────────────────
    الوقت يُشتقّ من ساعة الجهاز، وتُعاد المحاولة كل ربع ساعة فتنتقل اللوحة
@@ -416,7 +416,7 @@ const SORTS = [
    داخل الإعدادات، وصفحتهما بزرّين. */
 const SETTING_GROUPS = [
   { label: 'الحجز',             rows: ['hours', 'exceptions', 'rules', 'location'] },
-  { label: 'الخدمات والمال',     rows: ['services', 'deposit'] },
+  { label: 'الخدمات والمال',     rows: ['services', 'deposit', 'income'] },
   { label: 'التواصل',           rows: ['messages', 'numbers', 'page'] },
   { label: 'العميلات والزوّار',  rows: ['clients', 'visitors'] },
   { label: 'البيانات',          rows: ['backup', 'delete'] },
@@ -452,6 +452,12 @@ const SETTING_PAGES = {
       g > 0 ? ` · خصم المجموعة ${int(g)}` : ''}`; } },
   deposit: { title: 'العربون والتحويل', icon: 'wallet', render: renderDeposit,
     sum: (s) => `${s.bank_name ? esc(s.bank_name) : 'لا بنك بعد'} · فحص الإيصال ${s.receipt_ocr_required ? 'مشتعل' : 'مطفأ'}` },
+  income: { title: 'الدخل', icon: 'riyal', render: renderIncome, sum: () => {
+    /* السطر من حجوزات اللوحة (١٢٠ يومًا) لا من طلبٍ جديد: آخرُ شهرٍ فيه دخلٌ مكتمل يقع فيها. */
+    const m = incomeByMonth(S.bookings.filter((b) => b.status === 'done'));
+    const last = [...m.entries()].filter(([, v]) => v > 0).sort((a, b) => b[0].localeCompare(a[0]))[0];
+    return last ? `${RSV_MONTHS[Number(last[0].slice(5, 7)) - 1]}: ${money(last[1])} ر.س` : 'لا دخلَ مكتملٌ بعد';
+  } },
   messages: { title: 'الرسائل', icon: 'whatsapp', render: renderMessages, sum: (s) => {
     const n = (S.templates || []).length;
     return `${n ? arTimes(n, 'رسالةٌ واحدة', 'رسالتان', 'رسائل', 'رسالة') : 'لا رسائل'} · ${
@@ -3782,6 +3788,40 @@ function renderServicesPage() {
   };
   g('saveGrp').onclick = save;
   watchForm(save);
+}
+
+/* ── الدخل (اعتمده صاحب المشروع، ١ ديسمبر ٢٠٢٦ — §٧ص) ──────────────────────────────────
+   كلّ شهرٍ في سطر، وبجانبه دخلُه رقمًا واحدًا: الحجوزات التي أكملتها إيمان وحدها، بسعرها كاملًا (بعد
+   الخصم ومعه رسوم الموقع، والعربون داخله)، في شهر موعدها لا يومِ ضغط «اكتمل». والأحدث أوّلًا، والشهر
+   الحاليّ من أوّله ولو بلا دخل، وما بين أوّل شهرٍ وآخره لا يُطوى ولو خلا: الصفرُ دخلٌ يُقال. */
+function incomeByMonth(rows) {
+  const m = new Map();
+  rows.forEach((b) => { const k = String(b.the_date).slice(0, 7); m.set(k, (m.get(k) || 0) + Number(b.price || 0)); });
+  return m;
+}
+function incomeMonths(rows) {
+  const m = incomeByMonth(rows), cur = today().slice(0, 7);
+  const first = [...m.keys(), cur].sort()[0];
+  const out = [];
+  for (let [y, mo] = first.split('-').map(Number); `${y}-${String(mo).padStart(2, '0')}` <= cur; mo === 12 ? (y++, mo = 1) : mo++) {
+    const k = `${y}-${String(mo).padStart(2, '0')}`;
+    out.push({ k, y, mo, v: m.get(k) || 0 });
+  }
+  return out.reverse();
+}
+function renderIncome() {
+  view.innerHTML = `
+    <div class="sec-head" style="margin-top:18px"><h2>الدخل</h2><span class="rule"></span></div>
+    <p class="hint inc-hint">الحجوزات المكتملة وحدها، بالمبلغ كاملًا مع العربون، في شهر موعدها.</p>
+    <div class="card inc" id="incList"><p class="hint" style="margin:0">جارٍ القراءة…</p></div>`;
+  const box = document.getElementById('incList');
+  admin.doneIncome().then((rows) => {
+    if (!box.isConnected) return;          // خرجت من الصفحة قبل وصول الجواب
+    box.innerHTML = incomeMonths(rows).map((x) => `
+      <div class="rowline${x.v ? '' : ' zero'}"><span class="grow"><span class="t">${RSV_MONTHS[x.mo - 1]}<small>${
+        String(x.y).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d])}</small></span></span>
+        <span class="amt">${money(x.v)}<em>ر.س</em></span></div>`).join('');
+  }).catch((e) => { if (box.isConnected) box.innerHTML = note(isOffline(e) ? NET_MSG : e.message); });
 }
 
 function renderDeposit() {

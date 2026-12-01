@@ -584,6 +584,14 @@ select.input {
   padding-inline-start: 36px;
 }
 .hint { font-size: 12px; color: var(--ink-3); margin-top: 5px; line-height: 1.6; }
+/* الدخل (§٧ص): شهرٌ في كلّ سطر، والسنة بخطٍّ صغير بجانبه، والمبلغ رقمٌ واحد على اليسار. والشهر بلا
+   دخلٍ بلونٍ أخفّ: الصفر يُقال ولا يُنادى. */
+.inc-hint { margin: -4px 4px 12px; color: var(--ink-2); }
+.inc .rowline { padding: 14px 0; }
+.inc .t small { font-weight: 400; font-size: 11.5px; color: var(--ink-3); margin-inline-start: 6px; }
+.inc .amt { font: 600 20px/1 var(--fd); font-variant-numeric: tabular-nums; white-space: nowrap; direction: ltr; }
+.inc .amt em { font: 400 11px/1 var(--ft); font-style: normal; color: var(--ink-3); margin-inline-start: 4px; }
+.inc .zero .amt { color: var(--ink-3); }
 .err  { font-size: 13px; color: var(--danger); margin-top: 6px; }
 
 /* ── صفوف قوائم ────────────────────────────────────────── */

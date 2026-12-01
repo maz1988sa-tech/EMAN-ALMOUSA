@@ -6,7 +6,7 @@
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import harness as _H
-import asyncio, os, http.server, socketserver, threading, functools
+import asyncio, os, re, http.server, socketserver, threading, functools
 from playwright.async_api import async_playwright
 ROOT = str(_H.ROOT)
 class H(http.server.SimpleHTTPRequestHandler):
@@ -17,7 +17,7 @@ MOCK = open(os.path.join(ROOT, "dev/mock-supabase.js"), encoding="utf-8").read()
 
 GROUPS = ["الحجز", "الخدمات والمال", "التواصل", "العميلات والزوّار", "البيانات"]
 ROWS = [("hours", "أوقات العمل"), ("exceptions", "الإجازات والاستثناءات"), ("rules", "قواعد الحجز"),
-        ("location", "الموقع والأحياء"), ("services", "الخدمات والأسعار"), ("deposit", "العربون والتحويل"),
+        ("location", "الموقع والأحياء"), ("services", "الخدمات والأسعار"), ("deposit", "العربون والتحويل"), ("income", "الدخل"),
         ("messages", "الرسائل"), ("numbers", "أرقام التواصل"), ("page", "صفحة الحجز"),
         ("clients", "العميلات"), ("visitors", "الزوّار"), ("backup", "النسخ الاحتياطي"), ("delete", "حذف الحجوزات")]
 SUMS = {"hours": "4 أيام في الأسبوع", "rules": "مهلة 4 ساعات · حتى 120 يومًا",
@@ -76,7 +76,7 @@ async def main():
       rec(T + "التبويب يفتح على قائمة «الإعدادات» ولا شريط أقسام ولا زرّ حفظٍ عامّ", m["head"] == "الإعدادات" and m["old"] == 0, f"{m['head']} old={m['old']}")
       rec(T + "الشريط الرئيسي كما هو: خمسة تبويبات", tabs == ["home", "agenda", "browse", "dues", "settings"], str(tabs))
       rec(T + "خمس مجموعات بترتيبها", m["groups"] == GROUPS, str(m["groups"]))
-      rec(T + "ثلاثة عشر صفًّا بترتيبها وأسمائها", m["rows"] == [list(r) for r in ROWS], str([r[1] for r in m["rows"]]))
+      rec(T + "أربعة عشر صفًّا بترتيبها وأسمائها", m["rows"] == [list(r) for r in ROWS], str([r[1] for r in m["rows"]]))
       rec(T + "الأيقونات والعناوين والأسهم على خطٍّ واحد", m["badge"] < .5 and m["title"] < .5 and m["go"] < .5,
           f"أيقونة {m['badge']} · عنوان {m['title']} · سهم {m['go']}")
       rec(T + "الأيقونة في منتصف صفّها، والصفّ ≥ ٥٦، ولا سطر مقصوص", m["mid"] < .6 and m["minH"] >= 56 and m["clip"] == 0,
@@ -130,10 +130,32 @@ async def main():
         rec(T + "كلّ صفٍّ يفتح صفحته بزرّ رجوعٍ وعنوانٍ باسمه", not bad, str(bad))
         rec(T + "زرّ «الإعدادات» للرجوع على خطّ عنوان الصفحة", not mis, str(mis) if mis else "فرق ≤ ٠٫٦")
         await pg.click("#setBack"); await pg.wait_for_timeout(600)
-        rec(T + "والرجوع يعيد القائمة", await pg.evaluate("()=>document.querySelectorAll('.setrow').length") == 13)
+        rec(T + "والرجوع يعيد القائمة", await pg.evaluate("()=>document.querySelectorAll('.setrow').length") == 14)
         await _H.open_settings(pg, "rules", 700)
         await pg.click("[data-tab=settings]"); await pg.wait_for_timeout(700)
-        rec(T + "و«الإعدادات» في الشريط وهي مفتوحة تعيد القائمة", await pg.evaluate("()=>!document.getElementById('setBack') && document.querySelectorAll('.setrow').length===13"))
+        rec(T + "و«الإعدادات» في الشريط وهي مفتوحة تعيد القائمة", await pg.evaluate("()=>!document.getElementById('setBack') && document.querySelectorAll('.setrow').length===14"))
+
+        # ── الدخل (§٧ص): الحجوزات المكتملة كلُّها بشهر موعدها، رقمٌ واحد لكلّ شهر ──────────
+        # في المحاكي اثنتان مكتملتان (٦٠٠ اليوم و٦٠٠ قبل ستّة أيام) وثلاثٌ مؤكَّدةٌ ومعلّقة (٥٧٠٠): لو جُمعت
+        # الحالات كلُّها لظهر ٦٩٠٠.
+        await _H.open_settings(pg, "income", 1200)
+        inc = await pg.evaluate("""()=>{const rows=[...document.querySelectorAll('#incList .rowline')];
+          const MON=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+          const num=(e)=>Number((e?e.textContent:'').replace(/[^0-9]/g,''));
+          return {n:rows.length, cur:MON[new Date().getMonth()],
+            months:rows.map(r=>r.querySelector('.t').firstChild.textContent.trim()),
+            years:rows.map(r=>(r.querySelector('.t small')||{}).textContent||''),
+            amts:rows.map(r=>num(r.querySelector('.amt').firstChild)),
+            zeros:rows.filter(r=>r.classList.contains('zero')).length}}""")
+        rec(T + "الدخل: الشهر الحاليّ أوّلًا، والأشهر من الأحدث", inc["n"] >= 1 and inc["months"][0] == inc["cur"], str(inc["months"]))
+        rec(T + "والمجموع دخلُ المكتملة وحدها (٦٠٠ + ٦٠٠) — المؤكَّدة والمعلّقة لا تدخل", sum(inc["amts"]) == 1200, str(inc["amts"]))
+        rec(T + "ولكلّ شهرٍ سنتُه بخطٍّ صغير، والشهر بلا دخلٍ أخفّ",
+            all(inc["years"]) and inc["zeros"] == sum(1 for a in inc["amts"] if a == 0), f"{inc['years']} أصفار={inc['zeros']}")
+        await pg.screenshot(path=f"{_H.SHOTS}/23b-settings-income.png", full_page=True)
+        await pg.click("#setBack"); await pg.wait_for_timeout(600)
+        line = await pg.evaluate("()=>(document.querySelector('[data-setsum=income]')||{}).textContent||''")
+        rec(T + "وتحت صفّ «الدخل» في القائمة آخرُ شهرٍ بدخله",
+            line.startswith(inc["cur"] + ":") and re.sub(r"[^0-9]", "", line) == str(inc["amts"][0]), line)
 
         # ── العميلات والزوّار: صفحةٌ بزرّين ───────────────────────────────
         await _H.open_settings(pg, "clients", 900)
@@ -207,7 +229,7 @@ async def main():
         await pg.click("#lvSave"); await pg.wait_for_timeout(1000)
         up = await pg.evaluate(UPD)
         rec(T + "و«احفظي واخرجي» تحفظ ثمّ تعود للقائمة", len(up) == 1 and up[0]["max_advance_days"] == 90
-            and await pg.evaluate("()=>document.querySelectorAll('.setrow').length") == 13, str(up))
+            and await pg.evaluate("()=>document.querySelectorAll('.setrow').length") == 14, str(up))
 
         # ── اشتراطات الأحياء تحت رابط الموقع (رُقّيت إلى الحيّ في ٢٦ نوفمبر ٢٠٢٦) ──
         await _H.open_settings(pg, "location", 1000)
