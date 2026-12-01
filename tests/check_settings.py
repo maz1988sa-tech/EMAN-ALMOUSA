@@ -60,6 +60,8 @@ def jsround(x): return math.floor(x + 0.5)          # Math.round في الصفح
 def n_done(n): return ("شهرٍ واحدٍ منتهٍ" if n == 1 else "شهرين منتهيين" if n == 2
                        else f"{ar(n)} {'أشهرٍ منتهية' if n <= 10 else 'شهرًا منتهيًا'}")
 def digits(t): return int(re.sub(r"[^0-9]", "", t or "") or 0)
+def svc_word(n): return ("خدمة واحدة" if n == 1 else "خدمتان" if n == 2      # arTimes في اللوحة
+                         else f"{n:,} {'خدمات' if n <= 10 else 'خدمة'}")
 # صفحة الدخل كما تُرى: الأشهر بمبالغها، وبطاقة الإجمالي والمتوسّط، وحافّةُ المبالغ في البطاقتين معًا.
 INC = """()=>{const MON=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
   const num=(e)=>Number((e?e.textContent:'').replace(/[^0-9]/g,''));
@@ -74,18 +76,30 @@ INC = """()=>{const MON=['يناير','فبراير','مارس','أبريل','م
     sum:tot.map(r=>[r.querySelector('.t').textContent.trim(), r.querySelector('.s').textContent.trim(), r.querySelector('.amt').textContent.trim()]),
     shown:!document.getElementById('incSum').hidden,
     edge:xs.length>1?+(Math.max(...xs)-Math.min(...xs)).toFixed(2):99}}"""
-# نافذة الشهر: العنوان وسنته، وكلّ سطرٍ [الاسم، التاريخ، المبلغ]، وسطر الإجمالي؛ وبُعدُ التاريخ عن منتصف سطره،
-# وفرقُ حوافّ المبالغ (يسارُها في الاتجاه من اليمين)؛ وزرّ النسخ يمين العنوان والإغلاق يساره.
+# نافذة الشهر: العنوان وسنته، وكلّ سطرٍ [الاسم، التاريخ، المبلغ، عدد الخدمات] ورقمُ ترتيبه، وسطرا صندوق الإجمالي
+# بترتيبهما («عدد الخدمات» ثمّ المبلغ)؛ وبُعدُ التاريخ عن منتصف سطره، وفرقُ حوافّ المبالغ والعدد (يسارُها في الاتجاه
+# من اليمين) وحوافّ الأسماء، وحجمُ خطّ الحبّة إلى خطّ الاسم؛ وزرّ النسخ يمين العنوان والإغلاق يساره.
 SHEET = """()=>{const s=document.getElementById('sheet'), t=document.getElementById('sheetTitle');
   const R=(e)=>e.getBoundingClientRect(), cx=(e)=>{const r=R(e); return (r.left+r.right)/2;};
-  const num=(e)=>Number((e?e.textContent:'').replace(/[^0-9]/g,''));
-  const ln=[...document.querySelectorAll('.inc-sheet .ln')], tot=document.querySelector('.inc-sheet .tot'), all=tot?[...ln,tot]:ln;
-  const row=(r)=>[r.children[0].textContent.trim(), r.children[1].textContent.trim(), num(r.children[2])];
-  const xs=all.map(r=>R(r.children[2]).left), cp=document.getElementById('incCopy'), x=document.getElementById('sheetClose');
+  const num=(e)=>Number((e?e.textContent:'').replace(/[^0-9]/g,'')), q=(r,c)=>r.querySelector(c);
+  const ln=[...document.querySelectorAll('.inc-sheet .ln')], trs=[...document.querySelectorAll('.inc-sheet .tot .tr')], all=[...ln,...trs];
+  const mon=document.querySelector('.inc-sheet .tr-sum'), cnt=document.querySelector('.inc-sheet .tr-svc');
+  const sp=(xs)=>xs.length?+(Math.max(...xs)-Math.min(...xs)).toFixed(2):99;
+  /* الاسم نصُّ خانته بلا الحبّة: آخر كلمةٍ منه والحبّة في `.nw` معًا. */
+  const nmText=(r)=>{const c=q(r,'.nm')?q(r,'.nm').cloneNode(true):null; if(!c) return ''; c.querySelectorAll('.cnt').forEach(e=>e.remove()); return c.textContent.trim();};
+  const pill=document.querySelector('.inc-sheet .ln .cnt'), nm=pill&&pill.closest('.nm'), cp=document.getElementById('incCopy'), x=document.getElementById('sheetClose');
   return {open:!s.hidden, title:t.firstChild?t.firstChild.textContent.trim():'', year:(t.querySelector('.inc-y')||{}).textContent||'',
-    lines:ln.map(row), tot:tot?row(tot):null,
-    mid:all.length?+Math.max(...all.map(r=>Math.abs(cx(r.children[1])-cx(r)))).toFixed(2):99,
-    edge:xs.length?+(Math.max(...xs)-Math.min(...xs)).toFixed(2):99,
+    lines:ln.map(r=>[nmText(r), q(r,'i').textContent.trim(), num(q(r,'b')), q(r,'.cnt')?num(q(r,'.cnt')):-1]),
+    nos:ln.map(r=>q(r,'.no')?q(r,'.no').textContent.trim():''),
+    trs:trs.map(r=>r.classList.contains('tr-svc')?'count':r.classList.contains('tr-sum')?'money':'?'),
+    tot:mon?[q(mon,'span').textContent.trim(), q(mon,'i').textContent.trim(), num(q(mon,'b'))]:null,
+    count:cnt?[q(cnt,'span').textContent.trim(), num(q(cnt,'b'))]:null,
+    mid:all.length?+Math.max(...all.map(r=>Math.abs(cx(q(r,'i'))-cx(r)))).toFixed(2):99,
+    edge:sp(all.map(r=>R(q(r,'b')).left)), names:sp(ln.filter(r=>q(r,'.nm')).map(r=>R(q(r,'.nm')).right)),
+    pill:pill&&nm?+(parseFloat(getComputedStyle(pill).fontSize)/parseFloat(getComputedStyle(nm).fontSize)).toFixed(2):99,
+    /* الحبّة وآخر كلمةٍ من الاسم في `.nw` لا ينكسر: أسماء المحاكي قصيرةٌ لا تنكسر أصلًا، فتُقرأ القاعدة نفسها مع الهندسة. */
+    glued:ln.every(r=>{const w=q(r,'.nw'), c=q(r,'.cnt'); if(!w||!c||!w.contains(c)) return false; const cs=getComputedStyle(w);
+      return (cs.textWrapMode||cs.whiteSpace)==='nowrap' && R(w).height<30;}),
     head:!!cp && R(cp).width>0 && R(cp).left>=R(t).right-.5 && R(x).right<=R(t).left+.5}}"""
 CLIP = """()=>{window.__COPIED=null; Object.defineProperty(navigator,'clipboard',{configurable:true,
   value:{writeText:(t)=>{window.__COPIED=t; return Promise.resolve();}}});}"""
@@ -112,8 +126,13 @@ def sheet_checks(T, sh, key, amount, current):
         sh["open"] and sh["title"] == f"دخل {mn}" and sh["year"] == ar(y), f"{sh['title']} · {sh['year']}")
     rec(T + "وكلّ عميلةٍ سطرٌ بتاريخ موعدها في الوسط، ومجموع الأسطر دخلُ الشهر",
         bool(sh["lines"]) and all(l[1].endswith(" " + mn) for l in sh["lines"]) and sum(l[2] for l in sh["lines"]) == amount, str(sh["lines"]))
+    rec(T + "ورقمُ ترتيبها يمين الاسم 1، 2، 3…، والأسماء تبدأ من خطٍّ واحد",
+        sh["nos"] == [str(i + 1) for i in range(len(sh["lines"]))] and sh["names"] < .6, f"{sh['nos']} · فرق {sh['names']}")
+    rec(T + "وبعد الاسم عددُ خدماتها حبّةً أصغرَ من خطّه ملتصقةً بآخر كلمةٍ منه، وفوق الإجمالي «عدد الخدمات» مجموعُها",
+        sh["trs"] == ["count", "money"] and all(l[3] >= 1 for l in sh["lines"]) and sh["pill"] < .9 and sh["glued"]
+        and sh["count"] == ["عدد الخدمات", sum(l[3] for l in sh["lines"])], f"{sh['trs']} {sh['count']} حبّة {sh['pill']} ملتصقة {sh['glued']} · {[l[3] for l in sh['lines']]}")
     rec(T + f"وسطر الإجمالي بمدّة الشهر في وسطه «{span}»", sh["tot"] == ["الإجمالي", span, amount], str(sh["tot"]))
-    rec(T + "والتاريخ في منتصف سطره، ومبلغ الإجمالي على حافّة المبالغ فوقه", sh["mid"] < 1 and sh["edge"] < .6,
+    rec(T + "والتاريخ في منتصف سطره، والمبالغ وعدد الخدمات على حافّةٍ واحدة", sh["mid"] < 1 and sh["edge"] < .6,
         f"منتصف {sh['mid']} · حافّة {sh['edge']}")
     rec(T + "وزرّ النسخ يمين العنوان، والإغلاق يساره", sh["head"])
 
@@ -122,23 +141,26 @@ async def copy_check(T, pg, sh, key):
     await pg.evaluate(CLIP)
     await pg.click("#incCopy"); await pg.wait_for_timeout(500)
     got, tst = await pg.evaluate("()=>[window.__COPIED, [...document.querySelectorAll('.toast-stack > *')].map(e=>e.textContent.trim()).join(' | ')]")
-    want = "\n".join([f"*دخل {mn} {y}*", "", *[f"{i + 1}. {n} · {d} — {v:,} ر.س" for i, (n, d, v) in enumerate(sh["lines"])],
-                      "", f"*الإجمالي: {sh['tot'][2]:,} ر.س*"])
-    rec(T + "والنسخ يضع القائمة بصيغة واتساب: العنوان والإجمالي عريضان، وسطرٌ مرقّمٌ لكلّ عميلة",
+    want = "\n".join([f"*دخل {mn} {y}*", "",
+                      *[f"{i + 1}. {n} · {svc_word(c)} · {d} — {v:,} ر.س" for i, (n, d, v, c) in enumerate(sh["lines"])],
+                      "", f"*عدد الخدمات: {sh['count'][1]:,}*", f"*الإجمالي: {sh['tot'][2]:,} ر.س*"])
+    rec(T + "والنسخ يضع القائمة بصيغة واتساب: العنوان وعدد الخدمات والإجمالي عريضة، وسطرٌ مرقّمٌ لكلّ عميلةٍ بعدد خدماتها",
         got == want and "نُسخت القائمة" in tst, repr(got) if got != want else tst)
 
 # بياناتٌ أغنى لسياقٍ وحده: أربعُ مكتملاتٍ في أكتوبر ٢٠٢٥ وملغاةٌ معها، وما بينه وبين اليوم أشهرٌ بلا دخل.
-# «هيا» مرّتين بالرقم نفسه، و«هيا» أخرى برقمٍ آخر، و«لمى» بلا رقم.
-RICH = """...[['x1','هيا','966500000001','2025-10-12','18:00:00','done',900],
-    ['x2','هيا','966500000001','2025-10-05','17:00:00','done',1500],
-    ['x3','هيا','966500000002','2025-10-20','16:00:00','done',400],
-    ['x4','لمى',null,'2025-10-08','16:30:00','done',600],
-    ['x5','دانة','966500000003','2025-10-15','19:00:00','cancelled',999]].map(([id,n,p,d,t,st,v],i)=>({
+# «هيا» مرّتين بالرقم نفسه (حجزٌ لمجموعةٍ من ثلاث وآخرُ لها وحدها)، و«هيا» أخرى برقمٍ آخر، و«لمى» بلا رقمٍ وحجزُها بلا
+# سطر خدمة. آخر عمودٍ عددُ سطور الخدمات في الحجز.
+RICH = """...[['x1','هيا','966500000001','2025-10-12','18:00:00','done',900,1],
+    ['x2','هيا','966500000001','2025-10-05','17:00:00','done',1500,3],
+    ['x3','هيا','966500000002','2025-10-20','16:00:00','done',400,1],
+    ['x4','لمى',null,'2025-10-08','16:30:00','done',600,0],
+    ['x5','دانة','966500000003','2025-10-15','19:00:00','cancelled',999,2]].map(([id,n,p,d,t,st,v,k],i)=>({
       id, ref:'EA-2025100'+i, public_token:'tok-'+id, client_name:n, client_phone:p, the_date:d, start_time:t,
       duration_min:45, status:st, price:v, deposit:200, deposit_due:200, items_total:v, price_override:null,
       loc_text:null, loc_map:null, client_notes:null, admin_notes:null, source:'admin', cancel_requested:false,
       created_at:d+'T10:00:00Z',
-      booking_items:[{id:'i-'+id, service_name:'ميك اب سهرة', service_icon:'evening', person_name:null, price:v, duration_min:45, sort:1}]}))"""
+      booking_items:Array.from({length:k}, (_, j)=>({id:'i-'+id+'-'+j, service_name:'ميك اب سهرة', service_icon:'evening',
+        person_name:null, price:Math.round(v/k), duration_min:45, sort:j+1}))}))"""
 MOCK_RICH = MOCK.replace("\n  const RULES = [", "\n  BOOKINGS.push(" + RICH + ");\n  const RULES = [", 1)
 assert MOCK_RICH != MOCK
 
@@ -352,10 +374,17 @@ async def main():
         f"أصفار {inc['zeros']} · مضغوطة {sum(1 for k in inc['keys'] if k)}")
     await pg.click('[data-incm="2025-10"]'); await pg.wait_for_timeout(700)
     sh = await pg.evaluate(SHEET)
-    rec(T + "«هيا» مرّتين برقمٍ واحد سطرٌ واحد بيومَيها، و«هيا» برقمٍ آخر سطرٌ وحدها، ومن لا رقم لها باسمها — بترتيب المواعيد",
-        sh["lines"] == [["هيا", "5 و12 أكتوبر", 2400], ["لمى", "8 أكتوبر", 600], ["هيا", "20 أكتوبر", 400]], str(sh["lines"]))
+    rec(T + "«هيا» مرّتين برقمٍ واحد سطرٌ واحد بيومَيها وخدماتِهما (٣ + ١)، و«هيا» برقمٍ آخر سطرٌ وحدها، ومن لا رقم لها "
+        "باسمها وحجزُها بلا سطر خدمةٍ خدمةٌ واحدة — بترتيب المواعيد",
+        sh["lines"] == [["هيا", "5 و12 أكتوبر", 2400, 4], ["لمى", "8 أكتوبر", 600, 1], ["هيا", "20 أكتوبر", 400, 1]], str(sh["lines"]))
     sheet_checks(T, sh, "2025-10", 3400, False)
     await copy_check(T, pg, sh, "2025-10")
+    # المحاكي يُرجع الحجز بخدماته كلّها مهما طُلب، فلو سقطت `booking_items` من استعلام الدخل لصار كلُّ حجزٍ خدمةً واحدة
+    # على الحيّ والفحصُ أخضر — فيُقرأ سطرُ الاستعلام نفسه كما يخدمه الخادم.
+    src = await pg.evaluate("()=>fetch('assets/db.js').then(r=>r.text())")
+    sel = re.search(r"async doneIncome\(\)[\s\S]*?\.select\('([^']*)'\)", src)
+    rec(T + "واستعلام الدخل يطلب سطور الخدمات مع الحجز (`booking_items`)", bool(sel) and "booking_items(" in sel.group(1),
+        sel.group(1) if sel else "لا استعلام")
     rec(T + "لا خطأ في الصفحة", not errs, "; ".join(errs[:2]))
     await ctx.close()
     await b.close()

@@ -17,7 +17,7 @@
    وبقيت الأصول على حالها: بصمتُها تكفيها.
 */
 
-const VERSION = 'v63';
+const VERSION = 'v64';
 const SHELL = `shell-${VERSION}`;
 
 const ASSETS = [

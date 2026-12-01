@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#2b1c16">
 <link rel="manifest" href="manifest-admin.webmanifest">
-<link rel="apple-touch-icon" href="assets/icon-admin-180.png?v=83">
+<link rel="apple-touch-icon" href="assets/icon-admin-180.png?v=84">
 <meta name="apple-mobile-web-app-title" content="إيمان">
 <link rel="icon" href="assets/favicon-admin.svg" type="image/svg+xml">
 <script>
@@ -40,8 +40,8 @@
   html.is-lab body.public-site{padding-top:0}
   html.is-lab body.public-site .app{margin-top:22px;height:calc(100dvh - 22px)}
 </style>
-<link rel="stylesheet" href="assets/fonts.css?v=83">
-<link rel="stylesheet" href="assets/theme.css?v=83">
+<link rel="stylesheet" href="assets/fonts.css?v=84">
+<link rel="stylesheet" href="assets/theme.css?v=84">
 <style>
   /* ما لا يغطّيه theme.css: خطّ زمن الأجندة وحده. كل ما عداه صار في
      ورقة الأنماط، فلا تُعاد كتابة القاعدة في مكانين فيفترقان. */
@@ -202,7 +202,7 @@
   <header class="appbar">
     <div class="bar">
       <span class="brand">
-        <img class="brandmark" src="assets/brand/mark_sm.png?v=83"
+        <img class="brandmark" src="assets/brand/mark_sm.png?v=84"
              alt="" width="38" height="38">
         <span class="name">
           <b id="bizName">إيمان آل موسى</b>
@@ -237,7 +237,7 @@
 <script src="assets/vendor/supabase.js"></script>
 <script src="assets/config.js"></script>
 <script type="module">
-import { icon, hydrateIcons } from './assets/icons.js?v=83';
+import { icon, hydrateIcons } from './assets/icons.js?v=84';
 import {
   sb, admin, templates, WEEKDAYS,
   fmtDate, fmtDateRelative, fmtTime, fmtDuration, riyal, money, int, esc,
@@ -247,8 +247,8 @@ import {
   fillTemplate, TEMPLATE_FIELDS, groupItems, waVars, waTemplateText,
   uploadServiceMedia, removeServiceMedia, mediaUrl, mapPointMessage,
   MEDIA_ACCEPT_VIDEO, MEDIA_ACCEPT_IMAGE,
-} from './assets/db.js?v=83';
-import { buildXlsx, XLSX_TYPE } from './assets/xlsx.js?v=83';
+} from './assets/db.js?v=84';
+import { buildXlsx, XLSX_TYPE } from './assets/xlsx.js?v=84';
 
 /* ── مشهد اليوم ─────────────────────────────────────────────────────
    الوقت يُشتقّ من ساعة الجهاز، وتُعاد المحاولة كل ربع ساعة فتنتقل اللوحة
@@ -3862,7 +3862,10 @@ function renderIncome() {
 
 /* نافذة الشهر (اعتمدها صاحب المشروع، ١ ديسمبر ٢٠٢٦): كلّ عميلةٍ سطرٌ واحد بمجموع ما أكملته فيه — تُعرف برقم
    جوالها لا باسمها، فاسمان متشابهان لا يندمجان، ومن حجزت مرّتين تظهر مرّةً بيومَيها. والأسطر بترتيب المواعيد:
-   الاسم يمينًا، وتاريخ الموعد في الوسط، والمبلغ يسارًا؛ وفي آخرها الإجمالي ومدّةُ الشهر في وسطه. */
+   رقمُ ترتيبها يمينًا ثمّ الاسم، وتاريخ الموعد في الوسط، والمبلغ يسارًا؛ وفي آخرها الإجمالي ومدّةُ الشهر في وسطه.
+   وبعد الاسم رقمٌ صغير بعدد خدماتها، وفوق الإجمالي «عدد الخدمات» مجموعُها (طلبه واعتمد «أ»): فيُعرف المبلغ
+   مقابل كم خدمة. والخدمة سطرٌ من `booking_items` كما في تفاصيل الحجز — مجموعةٌ لأربع = 4 — وحجزٌ مكتمل بلا سطر
+   خدمةٍ يُعدّ خدمةً واحدة: أُكمل فقد قُدّم فيه شيء. */
 function incomeCustomers(key) {
   const at = (b) => `${b.the_date} ${b.start_time || ''}`;
   const m = new Map();
@@ -3870,9 +3873,10 @@ function incomeCustomers(key) {
     .sort((a, b) => at(a).localeCompare(at(b)))
     .forEach((b) => {
       const id = b.client_phone || `اسم:${b.client_name}`;
-      const c = m.get(id) || { name: b.client_name || '—', v: 0, days: [] };
+      const c = m.get(id) || { name: b.client_name || '—', v: 0, n: 0, days: [] };
       const d = Number(String(b.the_date).slice(8, 10));
       c.v += Number(b.price || 0);
+      c.n += Math.max(1, (b.booking_items || []).length);
       if (!c.days.includes(d)) c.days.push(d);
       m.set(id, c);
     });
@@ -3880,22 +3884,28 @@ function incomeCustomers(key) {
 }
 function openIncomeMonth(key) {
   const [y, mo] = key.split('-').map(Number), mn = RSV_MONTHS[mo - 1];
-  const list = incomeCustomers(key), sum = list.reduce((t, c) => t + c.v, 0);
+  const list = incomeCustomers(key), sum = list.reduce((t, c) => t + c.v, 0), svc = list.reduce((t, c) => t + c.n, 0);
   const when = (c) => `${c.days.join(' و')} ${mn}`;
   const span = key === today().slice(0, 7) ? `1 ${mn} – اليوم` : `1 – ${new Date(y, mo, 0).getDate()} ${mn}`;
-  showSheet(`دخل ${mn}`, `<div class="inc-sheet">${list.map((c) => `
-      <div class="ln"><span>${esc(c.name)}</span><i>${when(c)}</i><b>${money(c.v)}<em>ر.س</em></b></div>`).join('')}
-    <div class="tot"><span>الإجمالي</span><i>${span}</i><b>${money(sum)}<em>ر.س</em></b></div></div>`);
+  /* آخر كلمةٍ من الاسم والحبّة لا تفترقان: الأسماء من كلمتين غالبًا وتنكسر على الجوال، فلا تنزل الحبّة وحدها سطرًا. */
+  const who = (c) => { const w = esc(c.name).split(' '), last = w.pop();
+    return `${w.length ? `${w.join(' ')} ` : ''}<span class="nw">${last}<span class="cnt" title="عدد الخدمات">${int(c.n)}</span></span>`; };
+  showSheet(`دخل ${mn}`, `<div class="inc-sheet">${list.map((c, i) => `
+      <div class="ln"><span class="who"><em class="no">${i + 1}</em><span class="nm">${who(c)}</span></span>
+        <i>${when(c)}</i><b>${money(c.v)}<em>ر.س</em></b></div>`).join('')}
+    <div class="tot">
+      <div class="tr tr-svc"><span>عدد الخدمات</span><i></i><b>${int(svc)}</b></div>
+      <div class="tr tr-sum"><span>الإجمالي</span><i>${span}</i><b>${money(sum)}<em>ر.س</em></b></div></div></div>`);
   document.getElementById('sheetTitle').innerHTML = `دخل ${mn}<small class="inc-y">${arDigits(y)}</small>`;
-  /* النسخ بعلامات واتساب: العنوان والإجمالي بين نجمتين فيُعرضان عريضين، وسطرٌ مرقّمٌ لكلّ عميلةٍ بتاريخها
-     ومبلغها — فيُلصق في أيّ محادثةٍ كما هو، أو تحتفظ به صاحبة العمل. */
+  /* النسخ بعلامات واتساب: العنوان وعدد الخدمات والإجمالي بين نجمتين فتُعرض عريضة، وسطرٌ مرقّمٌ لكلّ عميلةٍ بعدد
+     خدماتها وتاريخها ومبلغها — فيُلصق في أيّ محادثةٍ كما هو، أو تحتفظ به صاحبة العمل. */
   const act = document.getElementById('sheetAct');
   act.innerHTML = '<button class="iconbtn inc-copy" type="button" id="incCopy" aria-label="نسخ القائمة بصيغة واتساب" data-icon="copy"></button>';
   hydrateIcons(act);
   document.getElementById('incCopy').onclick = async () => {
     const text = [`*دخل ${mn} ${y}*`, '',
-      ...list.map((c, i) => `${i + 1}. ${c.name} · ${when(c)} — ${money(c.v)} ر.س`),
-      '', `*الإجمالي: ${money(sum)} ر.س*`].join('\n');
+      ...list.map((c, i) => `${i + 1}. ${c.name} · ${arTimes(c.n, 'خدمة واحدة', 'خدمتان', 'خدمات', 'خدمة')} · ${when(c)} — ${money(c.v)} ر.س`),
+      '', `*عدد الخدمات: ${int(svc)}*`, `*الإجمالي: ${money(sum)} ر.س*`].join('\n');
     const ok = await copyText(text);
     toast(ok ? 'نُسخت القائمة — الصقيها في واتساب' : 'تعذّر النسخ — انسخيها يدويًّا', ok ? 'ok' : 'danger');
   };
