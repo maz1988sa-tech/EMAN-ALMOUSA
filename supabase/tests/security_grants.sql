@@ -10,7 +10,10 @@
 --   ٢) لا جدولَ في public بلا RLS.
 --   ٣) لا دالّةَ مالكة (security definer) يناديها المجهول إلّا المعدودة أدناه بسببها. دالّةٌ
 --      جديدة تُفتح للمجهول تُسقط الفحص حتى تُذكر هنا أو تُسحب. (`hi_*` لتطبيقٍ آخر يشارك المشروع.)
---   ٤) سياسات الإيصالات والنسخ: القراءة والحذف للمديرة وحدها، والرفع من العميلة في pending/ وحده.
+--      **والعكس**: كلُّ دالّةٍ في القائمة موجودةٌ ومفتوحةٌ للمجهول — فإقفالٌ عامٌّ يومًا لا يعطّل
+--      الحجز صامتًا، واسمٌ بلا دالّةٍ قائمةٌ تخلّفت.
+--   ٤) سياسات الإيصالات والنسخ: القراءة والحذف للمديرة وحدها، والرفع من العميلة في pending/ وحده
+--      — **وموجود**: بلا سياسة الرفع لا تصل صورة إيصال.
 --   ٥) الدلوان الخاصّان خاصّان: receipts وbackups.
 --   ٦) دوالّ النسخة اليوميّة: المفتاح لمفتاح الخدمة وحده، والإيقاظ لـ cron وحده.
 --
@@ -67,6 +70,12 @@ begin
      and p.proname in ('schedule_auto_messages', 'wa_params', 'render_template', 'admin_create_group',
                        'admin_reschedule_auto', 'receipt_state', 'admin_snapshot',
                        'admin_restore_snapshot', 'backup_key_ok', 'run_daily_backup');
+  -- والعكس: ما تناديه صفحة الحجز يبقى لها
+  insert into _r
+  select exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace
+                   and p.proname = a and has_function_privilege('anon', p.oid, 'execute')),
+         a || ' مفتوحةٌ لصفحة الحجز'
+    from unnest(allowed) a;
 
   -- ٤) سياسات التخزين
   insert into _r
@@ -83,6 +92,11 @@ begin
   insert into _r values ((select count(*) from pg_policies where schemaname = 'storage' and tablename = 'objects'
                             and coalesce(qual, '') || coalesce(with_check, '') ~ 'bucket_id = ''receipts''') >= 3,
                          'سياسات الإيصالات موجودة');
+  insert into _r values (exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects'
+                                   and cmd = 'INSERT' and roles && array['anon', 'public']::name[]
+                                   and coalesce(with_check, '') ~ 'bucket_id = ''receipts'''
+                                   and coalesce(with_check, '') like '%''pending/%'),
+                         'العميلة ترفع إيصالها في pending/');
 
   -- ٥) الدلاء الخاصّة
   insert into _r
