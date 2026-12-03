@@ -95,6 +95,16 @@ async def main():
         rec("صور الإيصالات تُنسخ إلى دلو النسخ",
             copies>0 and await pg.evaluate("()=>(window.__COPIES||[]).every(c=>c.bucket==='backups')"),
             "نسخ=%d" % copies)
+        # بيان الملفّات (٠٠٤٥): وسائط الخدمات كانت خارج كلّ نسخة — لا يأخذها الزرّ ولا اللقطة.
+        cps = await pg.evaluate("()=>(window.__COPIES||[]).map(c=>({b:c.bucket,to:c.to}))")
+        media = [c for c in cps if c["b"]=="backups" and c["to"].startswith("service-media/")]
+        rec("وفيديو الخدمات وغلافه يُنسخان معها", len(media)==2, "وسائط=%d" % len(media))
+        rec("والإيصالات في مجلّدها القديم files/ فتُستعاد النسخ القديمة واليوميّة بالزرّ نفسه",
+            any(c["b"]=="backups" and c["to"].startswith("files/") and c["to"].endswith("/pending/r1.jpg") for c in cps),
+            str([c["to"] for c in cps][:2]))
+        rec("والملفّ يحمل بيان الملفّات",
+            isinstance(data.get("files"), dict) and {"receipts", "service-media"} <= set(data["files"]),
+            str(list((data.get("files") or {}).keys())))
         await pg.screenshot(path=f"{OUT}/backup-list.png", full_page=True)
 
         # ── الحذف الجماعي يأخذ نسخة تلقائية أوّلًا ────────────────────────
@@ -122,7 +132,7 @@ async def main():
 
         # ── الاستعادة تُرجع ما حُذف ───────────────────────────────────────
         gone = await pg.evaluate("()=>window.__STATE_BOOKINGS__ ?? null")
-        await pg.evaluate("()=>{window.__RPC=[];}")
+        await pg.evaluate("()=>{window.__RPC=[];window.__COPIES=[];}")
         pg.once("dialog", lambda d: asyncio.ensure_future(d.accept()))
         await pg.evaluate("""()=>{const b=[...document.querySelectorAll('[data-bk-get]')]
             .find(x=>!x.dataset.bkGet.includes('-auto')); b.click();}""")
@@ -137,7 +147,41 @@ async def main():
         rec("تقرير الاستعادة يذكر ما عاد", "عاد" in rmsg or "لا شيء ناقص" in rmsg, rmsg.strip()[:70])
         rec("وتقرير الاستعادة يشمل ما وراء الحجوزات",
             all(w in rmsg for w in ("رسالة", "زيارة")), rmsg.strip()[:120])
+        back = await pg.evaluate("()=>(window.__COPIES||[]).map(c=>c.bucket+':'+c.from)")
+        rec("والاستعادة تُرجع الإيصالات والوسائط إلى دلائها من مجلّديهما",
+            any(x.startswith("receipts:files/") for x in back)
+            and sum(x.startswith("service-media:service-media/") for x in back) == 2, str(back[:4]))
         await pg.screenshot(path=f"{OUT}/backup-restored.png", full_page=True)
+
+        # ── لقطةٌ قبل ٠٠٤٥ بلا بيان: تُستعاد إيصالاتها من حجوزاتها كما كانت ──
+        legacy = await pg.evaluate("""async () => {
+          window.__FILES.backups['snapshots/2026-01-01_1200.json'] = new Blob([JSON.stringify(
+            { version: 2, bookings: [{ id: 'old', receipt_path: 'pending/old.jpg' }] })]);
+          window.__COPIES = [];
+          const m = await import('/assets/db.js?legacy=1');
+          const r = await m.backups.restore('2026-01-01_1200.json');
+          return { r, cps: window.__COPIES.map((c) => c.bucket + ':' + c.from) };
+        }""")
+        rec("ولقطةٌ قديمة بلا بيان تُرجع إيصالاتها كما كانت",
+            legacy["cps"] == ["receipts:files/2026-01-01_1200/pending/old.jpg"]
+            and legacy["r"].get("receipts_restored") == 1, str(legacy["cps"]))
+        await pg.evaluate("()=>{delete window.__FILES.backups['snapshots/2026-01-01_1200.json'];}")
+
+        # ── الحذف يمسح اللقطة وكلَّ ما نُسخ معها، بأيّ عمق ────────────────
+        await settings(pg); await pg.wait_for_timeout(700)
+        target = await pg.evaluate("""()=>{const b=[...document.querySelectorAll('[data-bk-rm]')]
+            .find(x=>!x.dataset.bkRm.includes('-auto')); return b ? b.dataset.bkRm : null;}""")
+        base = (target or "").replace(".json", "")
+        had = await pg.evaluate("(b)=>Object.keys(window.__FILES.backups).filter(k=>k.includes('/'+b+'/')).length", base)
+        pg.once("dialog", lambda d: asyncio.ensure_future(d.accept()))
+        await pg.evaluate("(n)=>[...document.querySelectorAll('[data-bk-rm]')].find(x=>x.dataset.bkRm===n).click()", target)
+        await pg.wait_for_timeout(1500)
+        left = await pg.evaluate("""(b)=>Object.keys(window.__FILES.backups)
+            .filter(k=>k.includes('/'+b+'/')||k.endsWith('/'+b+'.json'))""", base)
+        autos_left = await pg.evaluate("()=>Object.keys(window.__FILES.backups).filter(k=>k.includes('-auto')).length")
+        rec("حذف نسخةٍ يمسح لقطتها وإيصالاتها ووسائطها", bool(target) and had >= 4 and not left,
+            "كان=%d باقٍ=%s" % (had, ", ".join(left[:3]) or "لا شيء"))
+        rec("ولا يمسّ النسخة التلقائية ولا ملفّاتها", autos_left >= 5, "تلقائية=%d" % autos_left)
 
         await pg.evaluate("""()=>{const t=[...document.querySelectorAll('.tab')]
             .find(e=>e.textContent.includes('الأجندة')); t && t.click();}""")

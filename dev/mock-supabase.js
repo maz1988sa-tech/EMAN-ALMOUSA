@@ -293,18 +293,26 @@
             const CH     = BOOKINGS.map((b) => ({ booking_id: b.id, phone: b.client_phone,
                               name: b.client_name, the_date: b.the_date, booked_at: b.created_at,
                               price: b.price, status: b.status, source: b.source }));
+            /* خدمةٌ بفيديو وغلاف: وسائط الخدمات في البيان كالإيصالات (٠٠٤٥)، فإن غابت
+               من المحاكي لم يُقَس أنّ زرّ النسخ ينسخها ويستعيدها ويحذفها. */
+            const SVCS   = SERVICES.map((s, i) => (i === 0
+              ? { ...s, media_kind: 'video', media_path: 'svc/m1.mp4', poster_path: 'svc/p1.jpg' } : s));
             const snap = {
               version: 2, taken_at: new Date().toISOString(),
               settings: SETTINGS,
               bookings: BOOKINGS.map((b, i) => ({ ...b,
                 receipt_path: i < 2 ? `pending/r${i + 1}.jpg` : null })),
               booking_items: BOOKINGS.flatMap((b) => b.booking_items || []),
-              services: SERVICES, availability_rules: RULES, date_overrides: OVERRIDES,
+              services: SVCS, availability_rules: RULES, date_overrides: OVERRIDES,
               message_templates: TEMPLATES, message_outbox: OUTBOX,
               ref_counters: REFC, visits: VISITS, activity_log: LOG, receipt_scans: SCANS,
               districts: DISTS, hood_groups: HG,
               hood_group_districts: HGD, hood_group_prices: HGP, client_history: CH,
               reserved_periods: RESERVED.map((r) => ({ ...r })),
+            };
+            snap.files = {
+              receipts: snap.bookings.map((b) => b.receipt_path).filter(Boolean),
+              'service-media': SVCS.flatMap((s) => [s.media_path, s.poster_path]).filter(Boolean),
             };
             snap.counts = {
               bookings: snap.bookings.length, booking_items: snap.booking_items.length,
@@ -315,7 +323,7 @@
               districts: DISTS.length, hood_groups: HG.length,
               hood_group_districts: HGD.length, hood_group_prices: HGP.length,
               client_history: CH.length, reserved_periods: RESERVED.length,
-              receipts: 2,
+              receipts: 2, media: snap.files['service-media'].length,
             };
             return ok(snap);
           }
@@ -596,12 +604,24 @@
                 [].concat(paths).forEach((p) => delete files[bucket][p]);
                 return Promise.resolve({ data: null, error: null });
               },
+              /* كالتخزين الحقيقيّ: مستوًى واحد تحت المجلّد، والمجلّد الفرعيّ صفٌّ بلا id.
+                 كان يعيد كلَّ ما تحته مسطّحًا، فلا يُقاس حذفٌ يمشي الشجرة. */
               list(dir) {
-                return Promise.resolve({ data: Object.keys(files[bucket])
-                  .filter((k) => !dir || k.startsWith(dir))
-                  .map((k) => ({ name: k.split('/').pop(), id: k,
-                                 created_at: new Date().toISOString(),
-                                 metadata: { size: 1024 } })), error: null });
+                const pre = dir ? `${dir.replace(/\/+$/, '')}/` : '';
+                const seen = new Set();
+                const data = [];
+                Object.keys(files[bucket]).filter((k) => k.startsWith(pre)).forEach((k) => {
+                  const rest = k.slice(pre.length);
+                  const cut = rest.indexOf('/');
+                  if (cut < 0) {
+                    data.push({ name: rest, id: k, created_at: new Date().toISOString(),
+                                metadata: { size: 1024 } });
+                  } else if (!seen.has(rest.slice(0, cut))) {
+                    seen.add(rest.slice(0, cut));
+                    data.push({ name: rest.slice(0, cut), id: null, metadata: null });
+                  }
+                });
+                return Promise.resolve({ data, error: null });
               },
               download(path) {
                 return Promise.resolve({ data: files[bucket][path] || new Blob(['{}']), error: null });

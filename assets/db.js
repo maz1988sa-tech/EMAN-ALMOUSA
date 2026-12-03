@@ -609,6 +609,35 @@ const BK = 'backups';
 const SNAP_DIR = 'snapshots';
 const FILE_DIR = 'files';
 
+/* أيُّ ملفٍّ يُنسخ يأتي من بيان اللقطة نفسها (`files`، ٠٠٤٥): { الدلو: [مسارات] } — إيصالات
+   الحجوزات وفيديو الخدمات وصور أغلفتها. فدلوٌ جديد يدخل البيان في القاعدة يُنسخ هنا وفي النسخة
+   اليوميّة (دالّة daily-backup) بلا سطرٍ آخر. مجلّد الإيصالات `files/` كما كان منذ ٠٠٠٧ فتُستعاد
+   النسخ القديمة، وما سواها في مجلّدٍ باسم دلوه. ولقطةٌ قبل ٠٠٤٥ بلا بيان: إيصالات حجوزاتها. */
+const dirOf = (bucket) => (bucket === 'receipts' ? FILE_DIR : bucket);
+function snapFiles(snap) {
+  const clean = (l) => (Array.isArray(l) ? l : []).filter((p) => typeof p === 'string' && p);
+  if (snap && snap.files && typeof snap.files === 'object') {
+    return Object.entries(snap.files).map(([bucket, list]) => [bucket, clean(list)]);
+  }
+  return [['receipts', clean((snap?.bookings || []).map((b) => b.receipt_path))]];
+}
+
+/** كلُّ ملفٍّ تحت مجلّد بأيّ عمق: list() مستوًى واحد، والمجلّد يأتي بلا id. */
+async function listDeep(dir) {
+  const out = [];
+  const stack = [dir];
+  while (stack.length) {
+    const cur = stack.pop();
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await sb.storage.from(BK).list(cur, { limit: 1000, offset });
+      if (error || !data || !data.length) break;
+      for (const f of data) (f.id ? out : stack).push(`${cur}/${f.name}`);
+      if (data.length < 1000) break;
+    }
+  }
+  return out;
+}
+
 /** 2026-08-22_2247 — يُقرأ كتاريخ ويُرتَّب كنصّ. */
 function stamp(d = new Date()) {
   const p2 = (n) => String(n).padStart(2, '0');
@@ -635,18 +664,23 @@ export const backups = {
       .upload(`${SNAP_DIR}/${base}.json`, body, { contentType: 'application/json', upsert: true });
     if (up.error) throw up.error;
 
-    // الصور محاولةٌ حسنة النيّة: فشل نسخة لا يُسقط النسخة الاحتياطية كلّها.
-    const paths = (snap.bookings || []).map((b) => b.receipt_path).filter(Boolean);
-    let copied = 0;
-    for (const path of paths) {
-      try {
-        const r = await sb.storage.from('receipts')
-          .copy(path, `${FILE_DIR}/${base}/${path}`, { destinationBucket: BK });
-        if (!r.error) copied += 1;
-      } catch { /* صورة واحدة لا تُفسد اللقطة */ }
+    // الملفّات محاولةٌ حسنة النيّة: فشل نسخة لا يُسقط النسخة الاحتياطية كلّها.
+    const files = {};
+    for (const [bucket, paths] of snapFiles(snap)) {
+      let copied = 0;
+      for (const path of paths) {
+        try {
+          const r = await sb.storage.from(bucket)
+            .copy(path, `${dirOf(bucket)}/${base}/${path}`, { destinationBucket: BK });
+          if (!r.error) copied += 1;
+        } catch { /* ملفٌّ واحد لا يُفسد اللقطة */ }
+      }
+      files[bucket] = { copied, total: paths.length };
     }
-    return { name: `${base}.json`, counts: snap.counts || {}, receipts_copied: copied,
-             receipts_total: paths.length };
+    const rc = files.receipts || { copied: 0, total: 0 };
+    const md = files['service-media'] || { copied: 0, total: 0 };
+    return { name: `${base}.json`, counts: snap.counts || {}, receipts_copied: rc.copied,
+             receipts_total: rc.total, media_copied: md.copied, media_total: md.total, files };
   },
 
   async list() {
@@ -670,7 +704,7 @@ export const backups = {
     return JSON.parse(await data.text());
   },
 
-  /** يعيد الصفوف ثمّ الصور. الصور تُنسخ ولا تُستبدل: الموجود أحدث. */
+  /** يعيد الصفوف ثمّ الملفّات. الملفّات تُنسخ ولا تُستبدل: الموجود أحدث. */
   async restore(name, { includeSettings = false } = {}) {
     const snap = await this.read(name);
     const { data, error } = await sb.rpc('admin_restore_snapshot', {
@@ -679,23 +713,33 @@ export const backups = {
     if (error) throw error;
 
     const base = name.replace(/\.json$/, '');
-    const paths = (snap.bookings || []).map((b) => b.receipt_path).filter(Boolean);
-    let back = 0;
-    for (const path of paths) {
-      try {
-        const r = await sb.storage.from(BK)
-          .copy(`${FILE_DIR}/${base}/${path}`, path, { destinationBucket: 'receipts' });
-        if (!r.error) back += 1;
-      } catch { /* موجودة أصلًا، أو لم تُنسخ يوم اللقطة */ }
+    const back = {};
+    for (const [bucket, paths] of snapFiles(snap)) {
+      let n = 0;
+      for (const path of paths) {
+        try {
+          const r = await sb.storage.from(BK)
+            .copy(`${dirOf(bucket)}/${base}/${path}`, path, { destinationBucket: bucket });
+          if (!r.error) n += 1;
+        } catch { /* موجودٌ أصلًا، أو لم يُنسخ يوم اللقطة */ }
+      }
+      back[bucket] = n;
     }
-    return { ...(data || {}), receipts_restored: back };
+    return { ...(data || {}), receipts_restored: back.receipts || 0,
+             media_restored: back['service-media'] || 0 };
   },
 
+  /** اللقطة وكلُّ ما نُسخ معها، في كلّ مجلّدٍ من مجلّدات الدلو (files/ وservice-media/ وما يأتي). */
   async remove(name) {
     const base = name.replace(/\.json$/, '');
-    const { data: files } = await sb.storage.from(BK).list(`${FILE_DIR}/${base}/pending`, { limit: 1000 });
-    const kids = (files || []).map((f) => `${FILE_DIR}/${base}/pending/${f.name}`);
-    if (kids.length) { try { await sb.storage.from(BK).remove(kids); } catch { /* لاحقًا */ } }
+    const { data: tops } = await sb.storage.from(BK).list('', { limit: 100 });
+    const dirs = (tops || []).filter((t) => !t.id && t.name !== SNAP_DIR).map((t) => t.name);
+    if (!dirs.includes(FILE_DIR)) dirs.push(FILE_DIR);
+    const kids = [];
+    for (const d of dirs) kids.push(...await listDeep(`${d}/${base}`));
+    for (let i = 0; i < kids.length; i += 100) {
+      try { await sb.storage.from(BK).remove(kids.slice(i, i + 100)); } catch { /* لاحقًا */ }
+    }
     const { error } = await sb.storage.from(BK).remove([`${SNAP_DIR}/${name}`]);
     if (error) throw error;
   },
