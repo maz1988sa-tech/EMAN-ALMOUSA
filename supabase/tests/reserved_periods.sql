@@ -1,7 +1,8 @@
 -- فحص الفترات المخصّصة لخدمة (الترحيل ٠٠٤١، §٧ع في CLAUDE.md).
 --
 -- يجرّب الحكم والتعارض والتطبيع والقيود والصلاحيات واللقطة والاستعادة وحارسَ create_booking
--- كلَّها داخل معاملةٍ تُرجَع، على خدمات الحيّ الحقيقية وجدوله — فلا يبقى أثرٌ:
+-- كلَّها داخل معاملةٍ تُرجَع، على خدمات الحيّ الحقيقية وجدوله — فلا يبقى أثرٌ. وأيامُه تُختار حيث
+-- لا فترةَ قائمة (كما في reserved_horizon.sql)، فلا تُسقطه فترةٌ حقيقيّة تضعها إيمان:
 --
 --   psql "$DB_URL" -f supabase/tests/reserved_periods.sql
 --
@@ -18,7 +19,7 @@
 do $do$
 declare
   v_ids uuid[]; v_b uuid; v_e uuid; v_h uuid := gen_random_uuid();
-  v_d0 date; v_dc date; v_i int; v_p1 uuid;
+  v_d0 date; v_dc date; v_far date; v_i int; v_p1 uuid;
   v_msgp constant text := 'رسالة الفترة';
   v_dur int; v_slot time; v_path text; v_uid uuid; v_row record;
   v_n1 int; v_n2 int; v_cnt int; v_snap jsonb; v_rest jsonb; v_txt text;
@@ -34,13 +35,24 @@ begin
   end if;
   v_b := v_ids[1]; v_e := v_ids[2];
 
-  -- أوّل يومٍ مفتوح (بعد غدٍ فصاعدًا ليتجاوز مهلة الحجز)
+  -- أوّل يومٍ مفتوح (بعد غدٍ فصاعدًا ليتجاوز مهلة الحجز) لا تمسّ أسبوعَه ولا يومَ «خارج الفترة» بعده
+  -- بشهرٍ فترةٌ قائمة: الجدول حيّ وفيه فترات إيمان. فترةٌ من ٥١ يومًا في ربيع ٢٠٢٧ أسقطت «يومٌ حرّ»
+  -- في ٤ ديسمبر ٢٠٢٦، وكانت ستُسقط الكتلة كلّها حين يبلغها إدراجُ فترات الفحص (المشغّل يردّ التعارض).
   for v_i in 3 .. 90 loop
-    if exists (select 1 from public.available_slots(public.local_today() + v_i, 60)) then
-      v_d0 := public.local_today() + v_i; exit;
-    end if;
+    v_d0 := public.local_today() + v_i;
+    exit when exists (select 1 from public.available_slots(v_d0, 60))
+          and not public.reserved_overlap(null, array(select v_d0 + g from generate_series(0, 6) g) || (v_d0 + 30));
+    v_d0 := null;
   end loop;
-  if v_d0 is null then raise exception 'ROLLBACK_SKIP لا يوم مفتوح خلال ٩٠ يومًا'; end if;
+  if v_d0 is null then raise exception 'ROLLBACK_SKIP لا يوم مفتوح خلال ٩٠ يومًا خارج الفترات القائمة'; end if;
+  -- وبقيّة أيام الفحص (٤٠ … ٢٠٠ بعده) تُزاح معًا إلى ما لا تمسّه فترة؛ وبلا فترةٍ قائمة v_far = v_d0
+  for v_i in 0 .. 400 loop
+    v_far := v_d0 + v_i;
+    exit when not public.reserved_overlap(null, array[v_far + 40, v_far + 50, v_far + 59, v_far + 60,
+                                                     v_far + 70, v_far + 71, v_far + 90, v_far + 100, v_far + 200]);
+    v_far := null;
+  end loop;
+  if v_far is null then raise exception 'ROLLBACK_SKIP لا أيامَ حرّة للفحص'; end if;
 
   -- التوقيعات: واحدٌ لكلّ دالّة، وإلّا صار النداء «غير وحيد» فسقط
   insert into _r values ((select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'create_booking') = 1, 'create_booking بتوقيعٍ واحد');
@@ -62,16 +74,16 @@ begin
 
   -- ٢) الموقوفة لا تحجب، وفترةٌ لم تبقَ فيها خدمةٌ موجودة لا تحجب
   insert into public.reserved_periods (mode, dates, service_ids, message, active)
-  values ('days', array[v_d0 + 40], array[v_b], 'موقوفة', false);
-  insert into _r values (public.reserved_block(v_d0 + 40, array[v_e]) is null, 'الموقوفة لا تحجب');
+  values ('days', array[v_far + 40], array[v_b], 'موقوفة', false);
+  insert into _r values (public.reserved_block(v_far + 40, array[v_e]) is null, 'الموقوفة لا تحجب');
   insert into public.reserved_periods (mode, dates, service_ids, message)
-  values ('days', array[v_d0 + 50], array[gen_random_uuid()], 'بلا خدمة');
-  insert into _r values (public.reserved_block(v_d0 + 50, array[v_e]) is null, 'فترة بلا خدمةٍ موجودة لا تحجب');
+  values ('days', array[v_far + 50], array[gen_random_uuid()], 'بلا خدمة');
+  insert into _r values (public.reserved_block(v_far + 50, array[v_e]) is null, 'فترة بلا خدمةٍ موجودة لا تحجب');
 
   -- ٣) التعارض: حكمٌ واحد لكلّ يوم، والفترة لا تتعارض مع نفسها (طريق التعديل)
   insert into _r values (not public.reserved_overlap(v_p1, array[v_d0]), 'الفترة لا تتعارض مع نفسها');
   insert into _r values (public.reserved_overlap(null, array[v_d0]), 'يومٌ مأخوذ يُكشف');
-  insert into _r values (not public.reserved_overlap(gen_random_uuid(), array[v_d0 + 100]), 'يومٌ حرّ لا يُكشف');
+  insert into _r values (not public.reserved_overlap(gen_random_uuid(), array[v_far + 100]), 'يومٌ حرّ لا يُكشف');
   begin
     insert into public.reserved_periods (dates, service_ids, message)
     values (array[v_d0 + 3], array[v_e], 'تعارض');
@@ -83,9 +95,9 @@ begin
 
   -- ٤) التطبيع والقيود
   insert into public.reserved_periods (mode, dates, service_ids, message)
-  values ('days', array[v_d0 + 60, v_d0 + 60, v_d0 + 59], array[v_b, v_b], '  مرحبا  ')
+  values ('days', array[v_far + 60, v_far + 60, v_far + 59], array[v_b, v_b], '  مرحبا  ')
   returning dates, service_ids, message into v_row;
-  insert into _r values (v_row.dates = array[v_d0 + 59, v_d0 + 60], 'التواريخ مرتّبة بلا تكرار');
+  insert into _r values (v_row.dates = array[v_far + 59, v_far + 60], 'التواريخ مرتّبة بلا تكرار');
   insert into _r values (array_length(v_row.service_ids, 1) = 1, 'الخدمات بلا تكرار');
   insert into _r values (v_row.message = 'مرحبا', 'الرسالة مقصوصة');
   begin
@@ -93,11 +105,11 @@ begin
     insert into _r values (false, 'بلا أيام لم يُردّ');
   exception when check_violation then insert into _r values (true, 'بلا أيام يُردّ'); end;
   begin
-    insert into public.reserved_periods (dates, service_ids, message) values (array[v_d0 + 90], '{}', 'م');
+    insert into public.reserved_periods (dates, service_ids, message) values (array[v_far + 90], '{}', 'م');
     insert into _r values (false, 'بلا خدمة لم يُردّ');
   exception when check_violation then insert into _r values (true, 'بلا خدمة يُردّ'); end;
   begin
-    insert into public.reserved_periods (dates, service_ids, message) values (array[v_d0 + 90], array[v_b], '   ');
+    insert into public.reserved_periods (dates, service_ids, message) values (array[v_far + 90], array[v_b], '   ');
     insert into _r values (false, 'بلا رسالة لم يُردّ');
   exception when check_violation then insert into _r values (true, 'بلا رسالة يُردّ'); end;
 
@@ -147,13 +159,13 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', v_uid)::text, true);
   select count(*) into v_n1 from public.reserved_periods;
   begin
-    insert into public.reserved_periods (dates, service_ids, message) values (array[v_d0 + 70], array[v_b], 'من المديرة');
+    insert into public.reserved_periods (dates, service_ids, message) values (array[v_far + 70], array[v_b], 'من المديرة');
     v_a1 := true;
   exception when others then v_a1 := false; end;
   perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid())::text, true);
   select count(*) into v_n2 from public.reserved_periods;
   begin
-    insert into public.reserved_periods (dates, service_ids, message) values (array[v_d0 + 71], array[v_b], 'من غير المديرة');
+    insert into public.reserved_periods (dates, service_ids, message) values (array[v_far + 71], array[v_b], 'من غير المديرة');
     v_a2 := false;
   exception when others then v_a2 := true; end;
   perform set_config('role', 'postgres', true);
@@ -208,7 +220,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', v_uid)::text, true);
   v_rest := public.admin_restore_snapshot(jsonb_build_object('version', 2, 'reserved_periods', jsonb_build_array(
       (select to_jsonb(p) from public.reserved_periods p where p.id = v_p1),
-      jsonb_build_object('id', gen_random_uuid(), 'mode', 'days', 'dates', jsonb_build_array((v_d0 + 200)::text),
+      jsonb_build_object('id', gen_random_uuid(), 'mode', 'days', 'dates', jsonb_build_array((v_far + 200)::text),
                          'service_ids', jsonb_build_array(v_b::text), 'message', 'من النسخة', 'active', true, 'created_at', now()),
       jsonb_build_object('id', gen_random_uuid(), 'mode', 'days', 'dates', jsonb_build_array((v_d0 + 1)::text),
                          'service_ids', jsonb_build_array(v_e::text), 'message', 'تتعارض', 'active', true, 'created_at', now()))), false);
